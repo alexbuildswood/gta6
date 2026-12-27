@@ -36,6 +36,37 @@ const LOCAL = window.claude?.use ? null : (() => {
   const ready = pics('readonly', s => s.getAllKeys()).then(async ids => { for (const id of ids) show(id, await pics('readonly', s => s.get(id))); }).catch(() => {});
   const assets = ready.then(() => ({ upload: async blob => { const id = newId(); await putPic(id, await blob.arrayBuffer()); return { id }; } }));
 
+  // Reading reels: the player's own Claude API key, typed in on this phone. It goes only to Anthropic,
+  // is never part of a backup, and is never in this code.
+  const CK = 'gta6-claude-key', MODEL = 'claude-sonnet-5-6';
+  const key = { get: () => { try { return localStorage.getItem(CK) || ''; } catch { return ''; } }, set: v => v ? localStorage.setItem(CK, v) : localStorage.removeItem(CK) };
+  const asB64 = blob => new Promise((ok, no) => { const f = new FileReader(); f.onload = () => ok(f.result.split(',')[1]); f.onerror = () => no({ code: 'image_rejected' }); f.readAsDataURL(blob); });
+  const sample = {
+    limits: async () => ({ images: { maxCount: 12 } }),
+    json: async (prompt, { images = [], signal } = {}) => {
+      if (!key.get()) throw { code: 'no_key' };
+      const content = [];
+      for (const b of images) content.push({ type: 'image', source: { type: 'base64', media_type: b.type || 'image/jpeg', data: await asB64(b) } });
+      content.push({ type: 'text', text: prompt });
+      let r;
+      try {
+        r = await fetch('https://api.anthropic.com/v1/messages', {
+          method: 'POST', signal,
+          headers: { 'content-type': 'application/json', 'x-api-key': key.get(), 'anthropic-version': '2023-06-01', 'anthropic-dangerous-direct-browser-access': 'true' },
+          body: JSON.stringify({ model: MODEL, max_tokens: 8000, messages: [{ role: 'user', content }] }),
+        });
+      } catch (e) { throw { code: e?.name === 'AbortError' ? 'cancelled' : 'offline' }; }
+      const body = await r.json().catch(() => ({}));
+      if (!r.ok) {
+        const why = String(body.error?.message || '');
+        throw { code: /CORS/i.test(why) ? 'org_blocked' : /credit|billing/i.test(why) ? 'no_credit' : r.status === 401 || r.status === 403 ? 'bad_key' : r.status === 429 ? 'rate_limited' : r.status === 413 ? 'image_rejected' : 'upstream_error', message: why };
+      }
+      const text = (body.content || []).filter(b => b.type === 'text').map(b => b.text).join('');
+      const from = text.search(/[[{]/), to = Math.max(text.lastIndexOf('}'), text.lastIndexOf(']'));
+      try { return JSON.parse(text.slice(from, to + 1)); } catch { throw { code: 'invalid_json' }; }
+    },
+  };
+
   // backup: one file with the notes and the pictures
   const b64 = buf => new Promise(ok => { const f = new FileReader(); f.onload = () => ok(f.result.split(',')[1]); f.readAsDataURL(new Blob([buf])); });
   const backup = async () => {
@@ -50,6 +81,6 @@ const LOCAL = window.claude?.use ? null : (() => {
   };
   navigator.storage?.persist?.().catch(() => {});
   if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
-  return { db, assets, url: id => urls[id] || '', backup, restore, count: () => Object.keys(data).length };
+  return { db, assets, sample, key, url: id => urls[id] || '', backup, restore, count: () => Object.keys(data).length };
 })();
 const useCap = name => Promise.resolve(LOCAL ? LOCAL[name] ?? null : window.claude.use(name));

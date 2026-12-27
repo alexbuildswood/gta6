@@ -68,7 +68,7 @@ main{padding-block:20px 24px}
 .left{display:block;width:100%;background:var(--soft);border-radius:14px;padding:14px 16px;margin-bottom:18px}
 .left b{display:block;font-weight:700;margin-bottom:3px}.left span{display:block;white-space:pre-wrap;overflow-wrap:anywhere}.left small{display:block;margin-top:6px}
 .add{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;margin-bottom:14px}
-.two{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:14px}.two .btn:only-child,.two .btn[hidden]+*{grid-column:1/-1}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:14px}.two .btn:only-child,.two:has(>.btn[hidden]) .btn{grid-column:1/-1}
 .chips{display:flex;gap:8px;overflow-x:auto;scrollbar-width:none;margin:0 -18px 8px;padding:3px 18px}
 .chips button{flex:none;min-height:44px;padding:0 15px;border-radius:22px;background:var(--soft);font-weight:600}
 .chips [aria-pressed=true]{background:var(--ink);color:var(--bg)}

@@ -347,6 +347,10 @@ const cleanLink = s => {
 function submit() {
   const v = id => ($(`#${id}`)?.value || '').trim(), { kind, id } = sheet, now = Date.now();
   if (kind === 'found') return saveFound();
+  if (kind === 'key') {
+    if (!/^sk-ant-\S{20,}$/.test(v('k-key'))) { toast('That doesn’t look like a Claude API key. It starts with sk-ant.'); return $('#k-key').focus(); }
+    LOCAL.key.set(v('k-key')); return askMedia(fillId);
+  }
   if (kind === 'left') { write('state/left', d => d.set({ text: v('f-text'), at: now })); return close(); }
   if (kind === 'todo') {
     if (!v('f-text')) return $('#f-text').focus();
@@ -380,10 +384,17 @@ function submit() {
 
 // ---------- tips from a reel: a saved or recorded video, or screenshots ----------
 let fillId = null;                                  // the link-only tip being written up, if any
+function askKey() {
+  sheet = { kind: 'key' };
+  $('#sheet').innerHTML = frame('Connect Claude', `<p>Claude reads the reels. In this app it needs your own API key, which is paid for separately from your Claude plan. A reel costs roughly 5 cents or less.</p><a class="btn alt" href="https://platform.claude.com/keys/api-keys" target="_blank" rel="noopener">Get a key</a><label>Your API key<input id="k-key" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="sk-ant-…"></label><p class="maphint">It’s saved only on this phone and sent only to Anthropic. It isn’t in your backups.</p>`, `<button class="btn">Save key</button>`);
+  if (!$('#sheet').open) $('#sheet').showModal();
+}
 function askMedia(id) {
-  fillId = id || null; sheet = { kind: 'media' };
-  $('#sheet').innerHTML = frame('Read a reel', `<p>Pick a video of the reel. A screen recording works, and so does a saved copy. Claude copies the words on screen as one tip. If you pick several videos, each becomes its own tip.</p><p>Claude can’t hear the sound, so turn on captions before you record. If the tips are in the post’s caption, a screenshot of that works better.</p>`, `<button type="button" class="btn" data-act="pick">Choose a video or screenshots</button>`);
-  $('#sheet').showModal();
+  fillId = id || null;
+  if (LOCAL && !LOCAL.key.get()) return askKey();
+  sheet = { kind: 'media' };
+  $('#sheet').innerHTML = frame('Read a reel', `<p>Pick a video of the reel. A screen recording works, and so does a saved copy. Claude copies the words on screen as one tip. If you pick several videos, each becomes its own tip.</p><p>Claude can’t hear the sound, so turn on captions before you record. If the tips are in the post’s caption, a screenshot of that works better.</p>${LOCAL ? '<button type="button" class="link" data-act="dropkey">Remove my Claude key</button>' : ''}`, `<button type="button" class="btn" data-act="pick">Choose a video or screenshots</button>`);
+  if (!$('#sheet').open) $('#sheet').showModal();
 }
 const when = (el, name, ms, signal) => new Promise((ok, no) => {
   const end = (f, v) => { clearTimeout(t); el.removeEventListener(name, good); el.removeEventListener('error', bad); signal.removeEventListener('abort', stop); f(v); };
@@ -468,8 +479,8 @@ async function readShots(files) {
   ctl = null;
   if (!found.length && err) {
     if (['not_granted', 'sampling_disabled', 'images_unavailable', 'capability_disabled'].includes(err.code)) $('#shotbtn').hidden = true;
-    const msg = { video: 'That video couldn’t be opened here. Try a screen recording, or a few screenshots.', rate_limited: 'You’ve hit your Claude limit for now. Try again later, or type the tip in.', image_rejected: 'That picture couldn’t be read. Try a normal screenshot.', not_granted: 'Reading reels needs your OK to use Claude. You can still type tips in.' }[err.code] || 'That didn’t work this time. Try again, or type the tip in.';
-    $('#sheet').innerHTML = frame('Couldn’t read it', `<p>${msg}</p>`, `<button type="button" class="btn" data-act="close">OK</button>`);
+    const msg = { video: 'That video couldn’t be opened here. Try a screen recording, or a few screenshots.', rate_limited: 'You’ve hit your Claude limit for now. Try again later, or type the tip in.', image_rejected: 'That picture couldn’t be read. Try a normal screenshot.', not_granted: 'Reading reels needs your OK to use Claude. You can still type tips in.' }[LOCAL && err.code === 'rate_limited' ? '' : err.code] || { bad_key: 'Claude didn’t accept your API key. Check that you copied all of it, or make a new one.', org_blocked: 'That key’s organization doesn’t allow web pages to use it. Make a key in a personal account.', no_credit: 'Your API account is out of credit. Add some on the Claude Platform site, then try again.', offline: 'I couldn’t reach Claude. Check your connection and try again.', rate_limited: 'Claude is limiting requests right now. Wait a minute and try again.' }[err.code] || 'That didn’t work this time. Try again, or type the tip in.';
+    $('#sheet').innerHTML = frame('Couldn’t read it', `<p>${msg}</p>`, `${err.code === 'bad_key' ? '<button type="button" class="btn alt" data-act="rekey">Change key</button>' : ''}<button type="button" class="btn" data-act="close">OK</button>`);
     return;
   }
   if (!found.length) { $('#sheet').innerHTML = frame('No tips found', `<p>I couldn’t see a gameplay tip in that. If the tip is spoken, turn on captions and record it again, or take a screenshot of the post’s caption.</p>`, `<button type="button" class="btn" data-act="close">OK</button>`); return; }
@@ -496,7 +507,7 @@ function saveFound() {
 // ---------- taps ----------
 const ACT = {
   left: () => open('left'), addtip: () => open('tip'), addplace: () => open('place'), close,
-  shot: () => askMedia(), fill: (b, id) => askMedia(id), pick: () => $('#shotfile').click(),
+  shot: () => askMedia(), rekey: () => { LOCAL.key.set(''); askKey(); }, dropkey: () => { LOCAL.key.set(''); close(); toast('Key removed from this phone'); }, fill: (b, id) => askMedia(id), pick: () => $('#shotfile').click(),
   who: b => { who = b.dataset.v; drawTodos(); }, cat: b => { cat = b.dataset.v; sub = 'All'; drawTips(); }, sub: b => { sub = b.dataset.v; drawTips(); }, ptype: b => { ptype = b.dataset.v; drawPlaces(); },
   done: (b, id) => { const t = S.todos.find(x => x.id === id); patch('todos', id, { done: !t.done, doneAt: t.done ? 0 : Date.now() }); },
   star: (b, id) => patch('todos', id, { star: !S.todos.find(x => x.id === id).star }),
