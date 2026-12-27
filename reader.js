@@ -1,128 +1,122 @@
-// Reads the words shown in a video on the phone itself: no account, nothing sent anywhere.
-// Captions hold still while the footage behind them moves, so only pixels that stay put between
-// two looks count as text. Then an open-source text reader (Tesseract) turns the shapes into words.
+// Reads the words shown in a video or screenshot on the phone itself: no account, nothing sent anywhere.
+// Two small open-source models do it (PaddleOCR): one finds lines of text in a picture, one reads a line.
 const Reader = (() => {
   const LIB = 'ocr/';
-  let worker = null, dict = null, common = new Set(); const extra = new Set();
+  let find = null, scan = null, table = null, dict = null, common = new Set(); const extra = new Set();
   const load = src => new Promise((ok, no) => { const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = () => no({ code: 'offline' }); document.head.append(s); });
+  const get = async (u, how) => { let r; try { r = await fetch(LIB + u); if (!r.ok) throw 0; return await r[how](); } catch { throw { code: 'offline' }; } };
   async function start(onStep) {
-    if (worker) return worker;
+    if (find && scan) return;
     onStep?.('Getting the text reader ready. The first time takes a little longer.');
     if (!dict) {                                      // everyday words first, a blank line, then the rarer ones
-      const [a, b = ''] = (await fetch(`${LIB}words.txt`).then(r => r.ok ? r.text() : '').catch(() => '')).split('\n\n');
+      const [a, b = ''] = (await get('words.txt', 'text')).split('\n\n');
       common = new Set(a.split('\n')); dict = new Set([...common, ...b.split('\n')]);
     }
-    if (!window.Tesseract) await load(`${LIB}tesseract.min.js`);
-    const base = new URL(LIB, document.baseURI).href;
-    try {
-      worker = await Tesseract.createWorker('eng', 1, { workerPath: `${base}worker.min.js`, corePath: `${base}core`, langPath: `${base}lang`, workerBlobURL: false, errorHandler() {} });
-      await worker.setParameters({ tessedit_pageseg_mode: '6', user_defined_dpi: '150', preserve_interword_spaces: '0' });
-    } catch { worker = null; throw { code: 'offline' }; }
-    return worker;
+    if (!table) table = (await get('m/letters.txt', 'text')).split('\n');
+    if (!window.ort) await load(`${LIB}ort.wasm.min.js`);
+    const [a, b] = await Promise.all(['m/find.onnx', 'm/read.onnx'].map(u => get(u, 'arrayBuffer')));
+    ort.env.wasm.numThreads = 1; ort.env.wasm.wasmPaths = new URL(LIB, document.baseURI).href;
+    try { find = await ort.InferenceSession.create(a, { executionProviders: ['wasm'] }); scan = await ort.InferenceSession.create(b, { executionProviders: ['wasm'] }); }
+    catch (e) { find = scan = null; throw { code: 'reader', why: String(e?.message || e) }; }
+  }
+
+  // ---------- finding and reading lines ----------
+  const board = (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return [c, c.getContext('2d', { willReadFrequently: true })]; };
+  const [fc, fg] = board(32, 32), [rc, rg] = board(32, 48);
+  // every line of text inside a box of the picture, in the picture's own pixels
+  async function boxes(src, bx, by, bw, bh, most) {
+    const k = Math.min(1.5, most / Math.max(bw, bh)), W = Math.max(32, Math.round(bw * k / 32) * 32), H = Math.max(32, Math.round(bh * k / 32) * 32), n = W * H;
+    fc.width = W; fc.height = H; fg.imageSmoothingQuality = 'high'; fg.drawImage(src, bx, by, bw, bh, 0, 0, W, H);
+    const d = fg.getImageData(0, 0, W, H).data, x = new Float32Array(n * 3);
+    for (let i = 0, p = 0; i < n; i++, p += 4) { x[i] = (d[p] / 255 - .485) / .229; x[n + i] = (d[p + 1] / 255 - .456) / .224; x[2 * n + i] = (d[p + 2] / 255 - .406) / .225; }
+    const out = await find.run({ [find.inputNames[0]]: new ort.Tensor('float32', x, [1, 3, H, W]) }), m = out[find.outputNames[0]].data;
+    const seen = new Uint8Array(n), stack = new Int32Array(n), res = [];
+    for (let s = 0; s < n; s++) {
+      if (seen[s] || m[s] <= .3) continue;
+      let top = 0, x0 = W, x1 = 0, y0 = H, y1 = 0, a = 0, sum = 0; stack[top++] = s; seen[s] = 1;
+      while (top) {
+        const q = stack[--top], X = q % W, Y = (q / W) | 0; a++; sum += m[q];
+        if (X < x0) x0 = X; if (X > x1) x1 = X; if (Y < y0) y0 = Y; if (Y > y1) y1 = Y;
+        for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) { const u = X + dx, v = Y + dy, z = v * W + u; if (u >= 0 && v >= 0 && u < W && v < H && !seen[z] && m[z] > .3) { seen[z] = 1; stack[top++] = z; } }
+      }
+      const w = x1 - x0 + 1, h = y1 - y0 + 1; if (w < 5 || h < 4 || sum / a < .5) continue;
+      const e = a * 1.6 / (2 * (w + h)), X0 = Math.max(0, x0 - e), Y0 = Math.max(0, y0 - e);
+      res.push({ x0: bx + X0 * bw / W, y0: by + Y0 * bh / H, x1: bx + Math.min(W, x1 + 1 + e) * bw / W, y1: by + Math.min(H, y1 + 1 + e) * bh / H });
+    }
+    return res;
+  }
+  async function line(src, b) {
+    const w = b.x1 - b.x0, h = b.y1 - b.y0, w1 = Math.max(16, Math.min(2400, Math.ceil(48 * w / h))), W = Math.max(160, Math.ceil(w1 / 32) * 32), n = W * 48;
+    rc.width = w1; rc.height = 48; rg.imageSmoothingQuality = 'high'; rg.drawImage(src, b.x0, b.y0, w, h, 0, 0, w1, 48);
+    const d = rg.getImageData(0, 0, w1, 48).data, x = new Float32Array(n * 3);
+    for (let y = 0, p = 0; y < 48; y++) for (let u = 0; u < w1; u++, p += 4) { const i = y * W + u; x[i] = d[p + 2] / 127.5 - 1; x[n + i] = d[p + 1] / 127.5 - 1; x[2 * n + i] = d[p] / 127.5 - 1; }
+    const out = await scan.run({ [scan.inputNames[0]]: new ort.Tensor('float32', x, [1, 3, 48, W]) }), o = out[scan.outputNames[0]], [, T, C] = o.dims, q = o.data;
+    let text = '', sum = 0, cnt = 0, was = 0;
+    for (let t = 0; t < T; t++) { let best = 0, top = -1; for (let c = 0, i = t * C; c < C; c++, i++) if (q[i] > top) { top = q[i]; best = c; } if (best && best !== was) { text += table[best]; sum += top; cnt++; } was = best; }
+    return { ...b, h, text: text.replace(/[’‘`´]/g, "'").replace(/[“”]/g, '"').replace(/\s+/g, ' ').trim(), conf: cnt ? sum / cnt * 100 : 0 };
   }
 
   // ---------- is it really a word? ----------
   const bare = w => w.toLowerCase().replace(/’/g, "'").replace(/^[^a-z0-9$]+|[^a-z0-9%]+$/g, '');
-  const real = w => { const b = bare(w); return !!b && (/^\$?\d[\d,.]*[kmx%]?$/.test(b) || dict.has(b) || extra.has(b) || b.endsWith("'s") && dict.has(b.slice(0, -2)) || dict.size < 9); };
-  const SWAP = [['0', 'o'], ['1', 'l'], ['1', 'i'], ['5', 's'], ['8', 'b'], ['rn', 'm'], ['vv', 'w'], ['|', 'l'], ['é', 'e']];
-  function mend(text) {
-    const w = text.split(/\s+/).filter(Boolean), out = [];
-    for (let i = 0; i < w.length; i++) {
-      if (real(w[i])) { out.push(w[i]); continue; }
-      const low = w[i].toLowerCase(), fix = SWAP.map(([a, b]) => low.replaceAll(a, b)).find(x => x !== low && real(x));
-      if (fix) { out.push(/^[A-Z]{2}/.test(w[i]) ? fix.toUpperCase() : /^[A-Z]/.test(w[i]) ? fix[0].toUpperCase() + fix.slice(1) : fix); continue; }
-      // a word split by one unreadable letter: "e ery" is "every"
-      const a = bare(w[i]), b = w[i + 1] && bare(w[i + 1]);
-      if (b && !real(w[i + 1]) && /^[a-z]+$/.test(a + b)) { const j = [a + b, ...[...'etaoinshrdlcumwfgypbvkjxqz'].map(c => a + c + b)].find(x => x.length > 3 && dict.has(x)); if (j) { out.push(/^[A-Z]{2}|^[A-Z]$/.test(w[i]) && /^[A-Z]/.test(w[i + 1]) ? j.toUpperCase() : j); i++; continue; } }
-      // two words run together, maybe with a stray mark between: "inihamlet" is "in hamlet"
-      if (a.length > 4 && /^[a-z]+$/.test(a)) { let two; for (let k = 2; k < a.length - 2 && !two; k++) for (const g of [0, 1]) { const L = a.slice(0, k), R = a.slice(k + g); if (R.length > 2 && common.has(L) && (common.has(R) || extra.has(R))) { two = [L, R]; break; } } if (two) { out.push(...(/^[A-Z]{2}/.test(w[i]) ? two.map(x => x.toUpperCase()) : two)); continue; } }
-      // one letter off an everyday word: "imoney" is "money"
-      const e = a.length > 4 && /^[a-z]+$/.test(a) && [...a].map((_, k) => a.slice(0, k) + a.slice(k + 1)).concat([...a].flatMap((_, k) => [...'etaoinshrdlcumwfgypbvkjxqz'].map(c => a.slice(0, k) + c + a.slice(k + 1)))).find(x => common.has(x));
-      out.push(e ? /^[A-Z]{2}|^[a-z][A-Z]/.test(w[i]) ? e.toUpperCase() : /^[A-Z]/.test(w[i]) ? e[0].toUpperCase() + e.slice(1) : e : w[i]);
+  const one = b => /^gta\d?$/.test(b) || /^\$?\d[\d,.]*(k|m|x|%|st|nd|rd|th|s)?$/.test(b) || b === 'a' || b === 'i' || b.length > 1 && (dict.has(b) || extra.has(b)) || b.endsWith("'s") && dict.has(b.slice(0, -2));
+  const real = w => { const b = bare(w); return !!b && (one(b) || /[-/&+]/.test(b) && b.split(/[-/&+]/).every(p => !p || one(p))); };
+  const cased = (w, f) => /^[^a-z]*[A-Z][^a-z]*[A-Z][^a-z]*$/.test(w) ? f.toUpperCase() : /^[A-Z]/.test(w) ? f[0].toUpperCase() + f.slice(1) : f;
+  const SWAP = [['0', 'o'], ['1', 'l'], ['1', 'i'], ['5', 's'], ['rn', 'm'], ['vv', 'w']];
+  // words that ran together ("identifyyou"), and the odd letter read as a number
+  const mend = text => text.split(/\s+/).filter(Boolean).flatMap(w => {
+    if (real(w)) return [w];
+    const a = bare(w), i = w.toLowerCase().indexOf(a), pre = w.slice(0, i), post = w.slice(i + a.length), mid = w.slice(i, i + a.length);
+    const fix = SWAP.map(([x, y]) => a.replaceAll(x, y)).find(x => x !== a && one(x)); if (fix) return [pre + cased(mid, fix) + post];
+    const m = mid.match(/^([A-Za-z']+[.,!?])([A-Za-z']+)$/); if (m && real(m[1]) && real(m[2])) return [pre + m[1], m[2] + post];
+    if (a.length > 3 && /^[a-z']+$/.test(a)) {
+      const ok = p => p.length > 2 ? common.has(p) || extra.has(p) : /^(a|i|to|of|in|on|at|it|is|go|do|up|by|if|or|my|me|we|he|no|so|as|an|be)$/.test(p);
+      const cut = (s, n) => { if (ok(s)) return [s]; if (n) for (let k = s.length - 1; k > 0; k--) if (ok(s.slice(0, k))) { const r = cut(s.slice(k), n - 1); if (r) return [s.slice(0, k), ...r]; } return null; };
+      const p = cut(a, 3); if (p) { let k = 0; const o = p.map(x => mid.slice(k, k += x.length)); o[0] = pre + o[0]; o[o.length - 1] += post; return o; }
     }
-    return out;
-  }
+    return [w];
+  });
   // a line worth keeping is mostly real words; stray misreads inside it go
+  const score = text => { const w = text.split(/\s+/).filter(Boolean), n = w.reduce((t, x) => t + Math.max(1, bare(x).length), 0); return n ? w.filter(real).reduce((t, x) => t + bare(x).length, 0) / n : 0; };
   function clean(text) {
-    const w = mend(text), good = w.filter(real); if (!good.length) return '';
-    const letters = good.map(bare).join('').length;
-    if (good.length < w.length * .6 || letters < 5 || (good.length === 1 && bare(good[0]).length < 4)) return '';
-    return w.filter(x => real(x) || bare(x).length > 3).join(' ').replace(/!(?= \S)/g, '').replace(/[:;]+(?=\s|$)/g, '').replace(/,? \d$/, m => /,/.test(m) ? '' : m).replace(/\b(the|a|an|to|of|in|and|your|then|rob|go),(?= ?\S)/gi, '$1 ').replace(/\$(\d{1,3}) (\d{3})\b/g, '$$$1,$2').replace(/\s+/g, ' ');
+    const w = mend(text.replace(/[|_~=<>{}\\[\]«»®©°•]+/g, ' ')), t = w.filter(x => real(x) || bare(x).length > 2 && !/^[^aeiouy\d]+$/.test(bare(x))).join(' ');
+    return score(w.join(' ')) < .65 ? '' : t.replace(/\s+([.,!?])/g, '$1').replace(/^[^A-Za-z0-9$"'(]+/, '').trim();
   }
   // the phone's clock, a player's timer: out, unless the tip itself is about a time ("before 4:00")
   const TIME = /(\b(?:at|until|till|before|after|by|between|from|to|and|around|past)\s+)?\b\d{1,2}:\d{2}(?::\d{2})?(?:\s?[ap]\.?m\b\.?)?(?:\s*\/\s*\d{1,2}:\d{2})?/gi;
   const noTimes = t => t.replace(TIME, (m, lead) => lead ? m : ' ').replace(/\s+/g, ' ').trim();
 
-  // two masks per look: light text (white, yellow) and dark text
-  function masks(d, n) {
-    const light = new Uint8Array(n), dark = new Uint8Array(n), lum = new Uint8Array(n);
-    for (let i = 0, p = 0; i < n; i++, p += 4) {
-      const r = d[p], g = d[p + 1], b = d[p + 2], l = (r * 77 + g * 150 + b * 29) >> 8;
-      lum[i] = l; if (l > 165 && Math.max(r, g, b) > 205) light[i] = 1; else if (l < 75) dark[i] = 1;
-    }
-    return { light, dark, lum };
-  }
-  // letter-shaped pieces of a mask that stand out from what is right around them
-  function letters(m, lum, W, H, isLight) {
-    const lab = new Int32Array(W * H), stack = new Int32Array(W * H), out = [];
-    const minH = H * .011, maxH = H * .085, maxW = W * .4;
-    for (let s = 0; s < m.length; s++) {
-      if (!m[s] || lab[s]) continue;
-      let top = 0, x0 = W, x1 = 0, y0 = H, y1 = 0, area = 0, id = out.length + 1; stack[top++] = s; lab[s] = id; const px = [];
-      while (top) {
-        const q = stack[--top], x = q % W, y = (q / W) | 0; area++; if (px.length < 14000) px.push(q);
-        if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
-        if (x > 0 && m[q - 1] && !lab[q - 1]) { lab[q - 1] = id; stack[top++] = q - 1; }
-        if (x < W - 1 && m[q + 1] && !lab[q + 1]) { lab[q + 1] = id; stack[top++] = q + 1; }
-        if (y > 0 && m[q - W] && !lab[q - W]) { lab[q - W] = id; stack[top++] = q - W; }
-        if (y < H - 1 && m[q + W] && !lab[q + W]) { lab[q + W] = id; stack[top++] = q + W; }
-      }
-      const c = { x0, x1, y0, y1, w: x1 - x0 + 1, h: y1 - y0 + 1, area, px };
-      out.push(c); c.id = id;
-      c.ok = c.h >= minH && c.h <= maxH && c.w <= maxW && area > 12 && area < 13000 && (c.w < W * .22 || area < c.w * c.h * .75);
-      if (!c.ok) continue;
-      let sum = 0, cnt = 0; const R = Math.max(3, Math.round(H * .004));
-      for (let i = 0; i < px.length; i += 3) { const q = px[i], x = q % W, y = (q / W) | 0; for (const [dx, dy] of [[R, 0], [-R, 0], [0, R], [0, -R]]) { const X = x + dx, Y = y + dy; if (X < 0 || Y < 0 || X >= W || Y >= H) continue; const k = Y * W + X; if (lab[k] === id) continue; sum += lum[k]; cnt++; } }
-      const ring = c.ring = cnt ? sum / cnt : 128; c.ok = isLight ? ring < 135 : ring > 170;
-    }
-    // keep pieces that sit in a row with others of about the same height
-    const ok = out.filter(c => c.ok), rows = [];
-    for (const c of ok.sort((a, b) => a.x0 - b.x0)) {
-      const cy = (c.y0 + c.y1) / 2;
-      const r = rows.find(r => Math.abs(r.cy - cy) < Math.max(r.h, c.h) * .45 && c.x0 - r.x1 < r.h * 1.9 && c.h < r.h * 1.8 && c.h > r.h * .5);
-      if (r) { r.list.push(c); r.x1 = Math.max(r.x1, c.x1); r.h = Math.max(r.h * .7 + c.h * .3, r.h * .9); r.cy = r.cy * .7 + cy * .3; } else rows.push({ list: [c], x1: c.x1, h: c.h, cy });
-    }
-    const keep = rows.filter(r => r.list.length >= 3);
-    // a short last word, such as AWAY, can be too few pieces to count as a row: keep it when it is centered under one
-    for (const r of rows) if (r.list.length < 3 && r.list.every(c => isLight ? c.ring < 95 : c.ring > 205)) {
-      const x0 = r.list[0].x0, up = keep.find(k => k.list.length >= 3 && Math.abs(k.cy - r.cy) > k.h * .9 && Math.abs(k.cy - r.cy) < k.h * 2.3 && r.h > k.h * .75 && r.h < k.h * 1.3 && Math.abs((x0 + r.x1) / 2 - (Math.min(...k.list.map(c => c.x0)) + k.x1) / 2) < W * .05);
-      if (up && r.x1 - x0 > r.h * 1.2) keep.push(r);
-    }
-    // bring back letters missed inside a kept row, then dots and commas beside it
-    for (const r of keep) { const l = Math.min(...r.list.map(c => c.x0)); for (const c of out) if (!c.ok && c.ring !== undefined && (isLight ? c.ring < 165 : c.ring > 140) && c.h < r.h * 1.5 && c.h > r.h * .55 && c.w < r.h * 1.6 && c.w > r.h * .3 && c.x0 > l && c.x1 < r.x1 && Math.abs((c.y0 + c.y1) / 2 - r.cy) < r.h * .3 && !r.list.some(k => k.x0 < c.x1 && k.x1 > c.x0)) { c.ok = true; r.list.push(c); } }
-    for (const r of keep) for (const c of out) if (!c.ok && c.area > Math.max(6, r.h * r.h * .012) && c.area > c.w * c.h * .5 && c.h < r.h * .5 && c.w < r.h * .5 && c.x0 > r.list[0].x0 - r.h && c.x1 < r.x1 + r.h * .6 && Math.abs((c.y0 + c.y1) / 2 - r.cy) < r.h * .75) { c.ok = true; r.list.push(c); }
-    return keep;
-  }
-  // black letters on white, one block of rows at a time
-  function blocks(rows) {
-    rows.sort((a, b) => a.cy - b.cy); const out = [];
-    for (const r of rows) {
-      const x0 = Math.min(...r.list.map(c => c.x0)), b = out.find(b => r.cy - b.last < Math.max(r.h, b.h) * 2.3 && r.h < b.h * 1.5 && r.h > b.h * .62 && x0 < b.x1 + r.h && r.x1 > b.x0 - r.h);
-      if (b) { b.rows.push(r); b.last = r.cy; b.x0 = Math.min(b.x0, x0); b.x1 = Math.max(b.x1, r.x1); } else out.push({ rows: [r], last: r.cy, h: r.h, x0, x1: r.x1 });
-    }
-    return out;
-  }
-  function paint(b, W) {
-    const cs = b.rows.flatMap(r => r.list), y0 = Math.min(...cs.map(c => c.y0)), y1 = Math.max(...cs.map(c => c.y1)), x0 = Math.min(...cs.map(c => c.x0)), x1 = Math.max(...cs.map(c => c.x1)), P = 14;
-    const w = x1 - x0 + 1 + P * 2, h = y1 - y0 + 1 + P * 2, c = document.createElement('canvas'); c.width = w; c.height = h;
-    const g = c.getContext('2d'), im = g.createImageData(w, h); im.data.fill(255);
-    for (const k of cs) for (const q of k.px) { const p = (((q / W) | 0) - y0 + P) * w + (q % W) - x0 + P; im.data[p * 4] = im.data[p * 4 + 1] = im.data[p * 4 + 2] = 0; }
-    g.putImageData(im, 0, 0);
-    const s = Math.max(1, Math.min(3, 40 / b.h)), o = document.createElement('canvas'); o.width = Math.round(w * s); o.height = Math.round(h * s);
-    const q = o.getContext('2d'); q.fillStyle = '#fff'; q.fillRect(0, 0, o.width, o.height); q.imageSmoothingQuality = 'high'; q.drawImage(c, 0, 0, o.width, o.height);
-    return { canvas: o, y: (y0 + y1) / 2, sig: cs.reduce((a, k) => a + k.area, 0), x0, x1, y0, y1 };
-  }
 
+  // ---------- what belongs to the phone or the app, not the tip ----------
+  const APP = /^(@|#)|^\S*(gta|\w)[._]\w+\S*$|^(reels?|for you|follow(ing)?|friends|reply|share|send|save|more|see (more|less|translation)|original (audio|sound).*|add (a )?comment.*|view (all )?.*(comment|repl).*|liked by.*|edited.*|suggested( for you)?|sponsored|\d+ ?(s|m|h|d|w|sec|min|hours?|days?|weeks?)( ago)?|[\d.,]+ ?[km]?( (likes?|comments?|views?|shares?|plays?))?|\d{1,2}:\d\d|\d{1,3} ?%)$/i;
+  const CHAT = /^(thanks?( you)?( (so much )?for watching)?|(please )?(like|follow|subscribe|share|comment)\b.*\b(more|follow|subscribe|share|below|channel|page|part \d+)|follow( me| us)?|subscribe|(please )?(follow|subscribe|like and|comment)( (me|us|along|my page|and \w+|\w+ and \w+))* (for|to get|to see|below)\b.*|save this( (video|reel|post))?( for later)?|link in bio.*|(wait|watch) (for|till|until) (it|the end)|part \d+)[.!]*$/i;
+  function mine(lines, W, H) {
+    const tall = H / W > 1.95, cy = l => (l.y0 + l.y1) / 2;
+    let out = lines.filter(l => l.conf >= 60 && /[A-Za-z0-9]/.test(l.text) && !(tall && (cy(l) < H * .075 || cy(l) > H * .93 || l.x0 > W * .84)) && !(l.x0 > W * .74 && /^[\d.,]+ ?[km]?$/i.test(l.text)));
+    // the poster's name sits beside a Follow button, and their own caption under it. A closed one is cut short, so only an opened one counts.
+    const f = tall && out.find(l => /(^|\s|\W)follow(ing)?$/i.test(l.text) && l.text.split(' ').length < 5 && cy(l) > H * .3);
+    if (f) {
+      const under = out.filter(l => cy(l) > cy(f) + f.h * .6), open = under.filter(l => !APP.test(l.text)).map(l => l.text).join(' ');
+      out = out.filter(l => cy(l) < cy(f) - f.h * .6).concat(open.split(' ').length >= 14 && !/(\.\.\.|…) ?more$/i.test(open) ? under.map(l => ({ ...l, post: true })) : []);
+    } else if (tall) out = out.filter(l => cy(l) < H * .84);
+    return out.map(l => ({ ...l, text: l.text.split(' ').filter(w => !/^[#@]\w/.test(w)).join(' ') })).filter(l => l.text && !APP.test(l.text));
+  }
+  const NUM = /^(\d{1,2}[.):]|[-•*–])\s?(?=\D)/;
+  // lines that sit together are one caption; a numbered line starts its own
+  function blocks(lines) {
+    const rows = [];                                   // pieces of the same row first, left to right
+    for (const l of [...lines].sort((a, b) => a.y0 + a.y1 - b.y0 - b.y1)) {
+      const r = rows.find(r => Math.abs((r.y0 + r.y1) / 2 - (l.y0 + l.y1) / 2) < Math.min(r.h, l.h) * .5 && Math.min(Math.abs(l.x0 - r.x1), Math.abs(r.x0 - l.x1)) < r.h * 2.5 && l.h < r.h * 1.7 && l.h > r.h * .55);
+      if (r) { r.parts.push(l); r.x0 = Math.min(r.x0, l.x0); r.x1 = Math.max(r.x1, l.x1); r.y0 = Math.min(r.y0, l.y0); r.y1 = Math.max(r.y1, l.y1); } else rows.push({ ...l, parts: [l] });
+    }
+    const out = [];
+    for (const r of rows) {
+      r.parts.sort((a, b) => a.x0 - b.x0); const n = r.parts.reduce((t, p) => t + p.text.length, 0);
+      r.text = r.parts.map(p => p.text).join(' '); r.conf = r.parts.reduce((t, p) => t + p.conf * p.text.length, 0) / n;
+      const b = !NUM.test(r.text) && out.find(b => r.y0 - b.y1 < b.h * .8 && r.y0 > b.y0 && r.h < b.h * 1.45 && r.h > b.h * .65 && r.x0 < b.x1 && r.x1 > b.x0 && !!b.post === !!r.post && !(b.rows > 1 && /[.!?]$/.test(b.text) && r.y0 - b.y1 > b.gap + b.h * .35));
+      if (b) { b.gap = Math.max(b.gap ?? -9, r.y0 - b.y1); b.conf = (b.conf * b.text.length + r.conf * n) / (b.text.length + n); b.text += ` ${r.text}`; b.y1 = r.y1; b.x0 = Math.min(b.x0, r.x0); b.x1 = Math.max(b.x1, r.x1); b.rows++; } else out.push({ ...r, rows: 1, gap: -9 });
+    }
+    return out.map(b => ({ ...b, parts: null, text: mend(b.text).join(' ') })).map(b => ({ ...b, v: b.text.split(' ').filter(real).reduce((t, w) => t + bare(w).length, 0) * b.conf }));
+  }
   const norm = s => s.toLowerCase().replace(/[^a-z0-9$ ]/g, '').replace(/\s+/g, ' ').trim();
   function like(a, b) {                              // 0 to 1, by letters
     a = norm(a); b = norm(b); if (!a || !b) return 0; if (a === b) return 1;
@@ -130,58 +124,60 @@ const Reader = (() => {
     for (let i = 1; i <= a.length; i++) { const c = [i]; for (let j = 1; j <= b.length; j++) c[j] = Math.min(p[j] + 1, c[j - 1] + 1, p[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1)); p = c; }
     return 1 - p[b.length] / Math.max(a.length, b.length);
   }
-  async function words(canvas) {
-    const { data } = await worker.recognize(canvas, {}, { blocks: true, text: false });
-    const ws = (data.blocks || []).flatMap(b => b.paragraphs.flatMap(p => p.lines.flatMap(l => l.words)));
-    const all = ws.map(w => ({ t: w.text.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[|_~=<>{}\\[\]“”"«»®©°•]/g, '').replace(/^[^A-Za-z0-9$]+/, '').trim(), c: w.confidence })), sure = all.filter(w => w.c >= 70 && w.t.length > 1).length;
-    // a shaky word still counts when it looks like a word and most of its caption was read clearly
-    const good = all.filter(w => /[a-z0-9$]/i.test(w.t) && (w.c >= 45 || w.c >= 18 && sure >= 2 && sure >= all.length * .5 && /^[A-Za-z]{2,}['’]?[A-Za-z]*[.,!?]?$/.test(w.t)))
-      .map(w => ({ ...w, t: /^[A-Z]{2,}['’][A-Z]{3,}$/.test(w.t) ? w.t.replace(/['’]/, ' ') : w.t }));
-    if (!good.length) return null;
-    const conf = good.reduce((a, w) => a + w.c * w.t.length, 0) / good.reduce((a, w) => a + w.t.length, 0);
-    return { text: good.map(w => w.t).join(' '), conf, v: good.reduce((a, w) => a + w.c * w.t.length * (real(w.t) ? 1 : .3), 0) };   // v: how much real text it got
-  }
 
-  // grab(i) draws look number i and gives back its pixels; n looks in all
-  async function read({ n, grab, signal, onStep }) {
+  const inside = (a, b) => { a = norm(a).split(' '); b = norm(b).split(' '); const n = t => t.join('').length; return n(a.filter(x => b.some(y => x === y || x.length > 3 && (like(x, y) > .75 || y.includes(x)) || x.length > 1 && y.length > x.length + 1 && (y.startsWith(x) || y.endsWith(x))))) >= n(a) * .72; };
+  // draw(t) puts the moment t on a canvas and returns it. dur is the video's length in seconds.
+  async function read({ dur, draw, signal, onStep }) {
     await start(onStep);
-    const segs = []; let prev = null, seen = [];
-    for (let i = 0; i < n; i++) {
+    const step = Math.max(.45, dur / 170), n = Math.max(3, Math.ceil(dur / step)), looks = []; let floor = 0;
+    const say = p => onStep?.(`Reading the words on screen. ${Math.min(99, Math.round(p * 100))}% done.`);
+    const look = async (t, box, full) => {
       if (signal?.aborted) throw { code: 'cancelled' };
-      onStep?.(`Reading the words on screen. ${Math.round(i / n * 100)}% done.`);
-      const { data, W, H } = await grab(i), cur = { ...masks(data, W * H), W, H };
-      if (prev) {
-        const found = [];
-        for (const kind of ['light', 'dark']) {
-          const a = prev[kind], b = cur[kind], m = new Uint8Array(W * H);
-          for (let k = W; k < m.length - W; k++) if (a[k] && (b[k] || b[k - 1] || b[k + 1] || b[k - W] || b[k + W])) m[k] = 1;
-          for (const bl of blocks(letters(m, prev.lum, W, H, kind === 'light'))) {
-            const p = paint(bl, W), cy = (p.y0 + p.y1) / 2;
-            // a phone recording also shows the clock on top and the poster's name, buttons and song below
-            if (H / W > 1.95 ? cy < H * .1 || cy > H * .84 || p.x0 > W * .82 : cy < H * .03 || cy > H * .97) continue;
-            // the dark edge around light letters is the same caption again
-            if (kind === 'light' || !found.some(f => Math.min(f.y1, p.y1) - Math.max(f.y0, p.y0) > (p.y1 - p.y0) * .4 && Math.min(f.x1, p.x1) > Math.max(f.x0, p.x0))) found.push(p);
-          }
-        }
-        const now = [];
-        for (const f of found.sort((a, b) => a.y - b.y)) {
-          const same = seen.find(s => Math.abs(s.sig - f.sig) < s.sig * .06 && Math.abs(s.x0 - f.x0) < 12 && Math.abs(s.x1 - f.x1) < 12 && Math.abs(s.y0 - f.y0) < 12);
-          const got = same ? same.got : await words(f.canvas);
-          now.push({ ...f, canvas: null, got });
-          if (!got || got.conf < 55 || norm(got.text).length < 2) continue;
-          let s = segs.findLast(s => i - s.last <= 3 && (like(s.text, got.text) > .6 || norm(got.text).startsWith(norm(s.text)) || norm(s.text).startsWith(norm(got.text))));
-          const v = got.v;
-          if (s) { s.last = i; s.seen++; s.all.push(got); if (v > s.v) Object.assign(s, { v, text: got.text, conf: got.conf }); }
-          else segs.push({ text: got.text, conf: got.conf, v, first: i, last: i, seen: 1, y: f.y, H, all: [got] });
-        }
-        seen = now;
-      }
-      prev = cur;
+      const c = await draw(t), W = c.width, H = c.height, tall = H / W > 1.95, lines = [];
+      const [x, y, w, h] = box ? [0, Math.max(0, box[0]), W, Math.min(H, box[1]) - Math.max(0, box[0])] : tall ? [0, H * .07, W, (full || !floor ? H * .94 : floor) - H * .07] : [0, 0, W, H];
+      for (const b of await boxes(c, x, y, w, h, 960 * (box ? w / Math.max(W, H) * Math.max(1, h / w) : 1))) if (b.y1 - b.y0 > H * .009 && !(tall && (b.x0 > W * .84 || b.x0 > W * .74 && b.x1 - b.x0 < W * .14))) lines.push(await line(c, b));
+      const o = { t, W, H, b: blocks(mine(lines, W, H)) };
+      if (full && tall) { const f = lines.find(l => /(^|\s|\W)follow(ing)?$/i.test(l.text) && l.y0 > H * .3); floor = o.b.some(b => b.post) ? 0 : f ? f.y0 - f.h * .3 : H * .84; }
+      return o;
+    };
+    for (let i = 0; i < n; i++) { say(i / n * .6); looks.push(await look((i + .5) / n * dur, null, i % 6 === 0)); }
+    // quick captions change between looks, so go back and look closer wherever one changed
+    const same = (a, b) => { a = a.filter(x => x.v > 400); b = b.filter(x => x.v > 400); return a.every(x => b.some(y => like(x.text, y.text) > .8 || inside(x.text, y.text))) || b.every(x => a.some(y => like(x.text, y.text) > .8 || inside(x.text, y.text))) && b.length > 0; }, more = [];
+    const closer = async (a, b, d) => {
+      if (b.t - a.t < .2 || d > 2 || same(a.b, b.b)) return;
+      const all = [...a.b, ...b.b].filter(x => !x.post); if (!all.length) return;
+      const m = await look((a.t + b.t) / 2, [Math.min(...all.map(x => x.y0 - x.h * 1.5)), Math.max(...all.map(x => x.y1 + x.h * 1.5))]); more.push(m);
+      await closer(a, m, d + 1); await closer(m, b, d + 1);
+    };
+    for (let i = 1; i < n; i++) { say(.6 + i / n * .25); await closer(looks[i - 1], looks[i], 1); }
+    // the same caption over several looks is one piece
+    const segs = [];
+    for (const o of [...looks, ...more].sort((a, b) => a.t - b.t)) for (const b of o.b) {
+      if (norm(b.text).length < 1) continue;
+      const pre = (a, c) => (a = norm(a), c = norm(c), a && c.startsWith(a + ' '));
+      const s = segs.findLast(s => o.t - s.last < step * 2.2 && Math.abs(s.y - (b.y0 + b.y1) / 2) < o.H * (b.post ? .5 : .09) && (like(s.text, b.text) > .6 || pre(s.text, b.text) || pre(b.text, s.text) || inside(b.v < s.v ? b.text : s.text, b.v < s.v ? s.text : b.text)));
+      const got = { text: b.text, conf: b.conf, v: b.v }, y = (b.y0 + b.y1) / 2, x = (b.x0 + b.x1) / 2;
+      if (s) { s.moved += Math.hypot(y - s.y, (x - s.x) * .7) > o.H * .02 && like(s.text, b.text) > .85 ? 1 : 0; s.last = o.t; s.y = y; s.x = x; s.top = Math.min(s.top, b.y0 - b.h); s.end = Math.max(s.end, b.y1 + b.h); s.seen++; s.all.push(got); if (b.v > s.v) Object.assign(s, { v: b.v, text: b.text, conf: b.conf, h: b.h, rows: b.rows }); }
+      else segs.push({ ...got, first: o.t, last: o.t, seen: 1, moved: 0, y, x, y0: b.y0, top: b.y0 - b.h, end: b.y1 + b.h, h: b.h, rows: b.rows, post: b.post, H: o.H, W: o.W, all: [got] });
     }
-    return segs;
+    // Readings that disagree: lay several moments of the caption over each other. The footage moves and drops out, the words stay.
+    const shaky = segs.filter(s => !s.post && s.seen > 2 && s.v > 500 && s.all.filter(a => like(a.text, s.text) > .97).length < s.seen * .75);
+    for (const [k, s] of shaky.entries()) {
+      say(.85 + k / shaky.length * .15);
+      const y = Math.max(0, Math.round(s.top - s.h * .8)), h = Math.min(s.H, Math.round(s.end + s.h * .8)) - y, layers = [board(s.W, h), board(s.W, h)], m = 6;
+      for (let i = 0; i < m; i++) { if (signal?.aborted) throw { code: 'cancelled' }; const c = await draw(s.first + (s.last - s.first) * (i + .5) / m); layers.forEach(([, g], j) => { g.globalCompositeOperation = !i ? 'source-over' : j ? 'lighten' : 'darken'; g.drawImage(c, 0, y, s.W, h, 0, 0, s.W, h); }); }
+      let top = null;
+      for (const [c] of layers) {
+        const l = []; for (const b of await boxes(c, 0, 0, s.W, h, 960 * Math.max(s.W, h) / Math.max(s.W, s.H))) if (b.y1 - b.y0 > s.H * .009 && !(s.H / s.W > 1.95 && b.x0 > s.W * .78)) l.push(await line(c, b));
+        for (const b of blocks(l.filter(l => l.conf >= 60).map(l => ({ ...l, y0: l.y0 + y, y1: l.y1 + y })))) if (Math.abs((b.y0 + b.y1) / 2 - s.y) < s.H * .06 && (!top || b.v > top.v)) top = b;
+      }
+      if (top && top.v > s.v * .93 && (inside(s.text, top.text) || like(s.text, top.text) > .6)) Object.assign(s, { sure: top.text, text: top.text, conf: top.conf, v: Math.max(s.v, top.v), rows: top.rows });
+    }
+    return Object.assign(segs, { dur, step });
   }
   // The same caption gets read several times over different footage, so let the readings vote word by word
   function vote(s) {
+    if (s.sure) return s.sure;
     const top = Math.max(...s.all.map(a => a.v)), voters = s.all.filter(a => a.v >= top * .8);   // half-hidden readings don't get a say
     if (voters.length < 3) return s.text;                // too few to vote: the fullest one wins
     const base = voters.map(a => ({ a, v: voters.reduce((t, b) => t + like(a.text, b.text) * b.conf, 0) })).sort((x, y) => y.v - x.v)[0].a.text.split(' ');
@@ -197,67 +193,55 @@ const Reader = (() => {
       }
     }
     const all = voters.reduce((t, a) => t + a.conf, 0), best = o => Object.entries(o).sort((x, y) => y[1] - x[1])[0], out = [];
-    for (let i = 0; i <= base.length; i++) { const g = best(gaps[i]); if (g && g[1] > all * .5) out.push(g[0]); if (i < base.length) out.push(best(slots[i])[0]); }
+    const whole = o => { const [w, n] = best(o), b = bare(w); return b ? Object.entries(o).filter(([x, k]) => k >= n * .2 && real(x) && bare(x).length > b.length && bare(x).length < b.length + 3 && (bare(x).endsWith(b) || bare(x).startsWith(b) && !real(w))).sort((x, y) => y[1] - x[1])[0]?.[0] || w : w; };
+    for (let i = 0; i <= base.length; i++) { const g = best(gaps[i]); if (g && g[1] > all * .5) out.push(g[0]); if (i < base.length) out.push(whole(slots[i])); }
     return out.filter(Boolean).join(' ');
   }
-  // one tip: pieces of the same caption run on, and a new spot on screen or a finished sentence starts a new line
-  function toPoints(segs, every = .4, n = 0) {
-    const keep = [];
+  const GO = /^(go|then|next|now|once|when|if|after|before|first|second|third|finally|last|also|take|grab|get|use|make|buy|sell|steal|rob|head|drive|find|look|just|do|don['’]?t|this|there|step|number|you|the|your|and then|wait|hide|swap|switch|open|leave|press|hold|call|save|scan|follow|start|keep|stay|run|shoot|pick|put|turn|try|works?|break|be|blow|climb|jump|walk|enter|exit|check|come|talk|meet|search|collect|sneak|avoid|watch|remember|never|always|it|they|he|she|we|step|equip|craft|dive|fly|land|park|lose|kill|pay|spend|save|unlock|complete|finish|return|visit|bring|change|listen|ask|tell|set|add|equip|select|choose|tap)\b/i;
+  const DO = /^(then|next|after that|and then|once|finally|instead|go|take|grab|get|use|make|buy|sell|steal|rob|head|drive|find|do|don'?t|wait|hide|swap|switch|open|leave|press|hold|call|save|scan|start|keep|stay|run|shoot|pick|put|turn|break|blow|climb|jump|walk|enter|exit|check|talk|meet|search|collect|sneak|avoid|watch|remember|never|always|equip|craft|dive|fly|land|park|wear|disable|hack|tie|bring|craft|return|visit|unlock|kill|pay)\b/i;
+  // one tip: pieces of the same caption run on, and a new spot on screen or a new step starts a new line
+  function toPoints(segs) {
+    const { dur = 1, step = .5 } = segs, long = s => s.last - s.first + step, words = s => norm(s.text).split(' ').filter(Boolean);
+    // the size most of the words are in is the caption's; much smaller print is the game's own
+    const sized = segs.filter(s => !s.post).map(s => [s.h, s.v * Math.min(8, s.seen)]).sort((a, b) => a[0] - b[0]), half = sized.reduce((t, x) => t + x[1], 0) / 2; let run = 0; const main = (sized.find(x => (run += x[1]) >= half) || [0])[0];
+    let keep = [];
     for (const s of segs) {
-      if (n > 8 && s.seen > n * .7 && s.text.split(' ').length < 3) continue;       // a name or counter that never leaves the screen
-      const nt = norm(s.text), near = segs.filter(k => k !== s && Math.abs(k.first - s.first) < 6 && k.seen >= s.seen && norm(k.text).length > nt.length);
-      if (s.seen < 2 ? s.conf < 88 || nt.length < 5 || near.some(k => nt.split(' ').every(w => norm(k.text).split(' ').some(x => like(x, w) > .7))) : s.conf < 62 || nt.length < 2) continue;
-      const text = vote(s).replace(/^[^A-Za-z0-9$“"']+/, '').replace(/([A-Za-z])GTA\b/g, '$1 GTA');
-      const mine = norm(text).split(' ');
-      if (!text || keep.some(k => like(k.text, text) > .8 || mine.length > 2 && mine.filter(w => norm(k.text).split(' ').includes(w)).length > mine.length * .8)) continue;
-      const pair = keep.find(k => Math.abs(k.first - s.first) <= 1 && Math.abs(k.last - s.last) <= 1 && s.y > k.y && s.y - k.y < s.H * .09);
+      const w = words(s), rest = segs.filter(k => k !== s && !k.post && k.h > s.h * .6);
+      if (!w.length || s.conf < (s.seen < 2 ? 92 : 84)) continue;
+      if (!s.post && s.h < main * .6 && s.rows < 3) continue;
+      if (!s.post && s.seen > 2 && s.moved > s.seen * .5) continue;                                   // a sign in the game slides by
+      if (long(s) > dur * .7 && dur > 6 && (w.length < 3 || w.length < 10 && !NUM.test(s.text) && rest.filter(k => words(k).length > 2 && long(k) < dur * .5).length > 2)) continue;   // a watermark or title that never leaves
+      // a half-hidden reading of a caption that was read in full right beside it
+      if (segs.some(k => k !== s && k.v > s.v * 1.15 && k.seen >= Math.min(2, s.seen) && Math.abs(k.y - s.y) < s.H * .09 && (s.first >= k.first && s.last <= k.last && (inside(s.text, k.text) || Math.abs(k.y - s.y) < s.h * .8 || s.seen < 2 && !(s.conf > 95 && w.every(real) && w.join('').length > 2)) || k.first - s.last < step * 1.5 && s.first - k.last < step * 1.5 && (inside(s.text, k.text) || s.seen < 2 && w.some(x => x.length > 3 && words(k).some(y => y.startsWith(x))))))) continue;
+      const text = vote(s), m = norm(text).split(' ');
+      if (!text || m.length > 1 && keep.some(k => like(k.text, text) > .8 && (m.length > 2 || s.first - k.last < 2) || m.length > 3 && m.filter(x => norm(k.text).split(' ').includes(x)).length > m.length * .8 && Math.abs(k.first - s.first) < 6)) continue;
+      const pair = !NUM.test(text) && keep.find(k => !k.post && !s.post && (Math.abs(k.first - s.first) <= step && Math.abs(k.last - s.last) <= step || !k.sure && s.first >= k.first - .1 && s.last <= k.last + .1) && s.y0 > k.y && s.y - k.y < s.H * .1 && s.h < k.h * 1.4 && s.h > k.h * .7);
       if (pair) { pair.text += ` ${text}`; pair.y = s.y; } else keep.push({ ...s, text });
     }
-    // quick captions show a few words at a time: run them together, and start a new point where a new step starts
-    const GO = /^(go|then|next|now|once|when|if|after|before|first|second|third|finally|last|also|take|grab|get|use|make|buy|sell|steal|rob|head|drive|find|look|just|do|don['’]?t|this|there|step|number|you|the|your|and then|wait|hide|swap|switch|open|leave|press|hold|call|save|scan|follow|start|keep|stay|run|shoot|pick|put|turn|try|works?|break|be|blow|climb|jump|walk|enter|exit|check|come|talk|meet|search|collect|sneak|avoid|watch|remember|never|always|it|they|he|she|we|step|equip|craft|dive|fly|land|park|lose|kill|pay|spend|save|unlock|complete|finish|return|visit|bring|change|listen|ask|tell|set|add|equip|select|choose|tap)\b/i;
-    const points = []; let last = null;
+    const mixed = keep.some(s => /^[a-z]/.test(s.text)), fresh = t => { const w = t.split(' '); return /^[A-Z][a-z]*\b/.test(t) && !/^I\b/.test(t) && !extra.has(bare(w[0])) && (w.length > 1 ? w.slice(1).filter(x => /^[^A-Za-z]*[a-z]/.test(x)).length >= (w.length - 1) / 2 : mixed); }, points = []; let last = null;     // some captions start small: then a capital means a new sentence
     for (const s of keep) {
-      const text = clean(noTimes(s.text)); if (!text) continue;
-      const quick = k => (k.last - k.first + 2) * every < 2.3, cur = points.at(-1) || '';
-      const on = last && Math.abs(last.y - s.y) < s.H * .06 && quick(last) && quick(s) && !/[.!?:]$/.test(last.raw) && s.first - last.last <= 3 && !(cur.split(' ').length >= 4 && GO.test(text));
-      if (on) points[points.length - 1] = `${cur.replace(/[!,;:]$/, '')} ${text}`; else points.push(text);
-      last = { ...s, raw: text };
+      let text = clean(noTimes(s.text)); if (!text || CHAT.test(text) || !/[a-z]{2}/i.test(text)) continue;
+      const cur = points.at(-1) || '', quick = k => k.last - k.first < 2.2 && !k.post;
+      const small = /^(and|or|but|so|because|to|the|a|an|of|for|with|in|on|at|from|by|that|which|where|while|until|till|than|as|into|onto|over|it's|is|are)$/i;
+      const on = last && !NUM.test(text) && Math.abs(last.y - s.y) < s.H * .07 && quick(last) && quick(s) && !/[.!?:]$/.test(cur) && s.first - last.last <= Math.max(.8, step * 1.6)
+        && !(fresh(text) && !small.test(cur.split(' ').at(-1)))
+        && !(cur.split(' ').length >= 4 && (mixed ? cur.split(' ').length >= 8 ? DO : /^(then|next|after that|and then|once|finally)\b/i : GO).test(text) && !small.test(cur.split(' ').at(-1)) && (mixed || !small.test(text.split(' ')[0]))) && (cur.split(' ').length < 26 || small.test(cur.split(' ').at(-1)) && cur.split(' ').length < 34);
+      if (on) points[points.length - 1] = `${cur.replace(/[!,;:]$/, '')} ${text}`; else points.push(...(s.post || s.rows > 2 ? text.split(/(?<=[a-z0-9)]{2}[.!?])\s+(?=[A-Z0-9])/) : [text]));
+      last = s;
     }
-    return points;
+    return sound(points.filter(p => !CHAT.test(p)).map(p => /[a-z]/.test(p) ? p[0].toUpperCase() + p.slice(1) : p));
   }
-  // a screenshot of a post: plain rows of text, minus the app's own bits
-  const APP = /^(@|#)|^(reels?|follow(ing)?|reply|share|send|save|more|original audio|add a comment.*|view (all )?.*(comment|repl).*|liked by.*|see translation|edited.*|\d+ ?(s|m|h|d|w|sec|min|hours?|days?|weeks?)( ago)?|[\d.,]+ ?[km]?( (likes?|comments?|views?|shares?))?|\d{1,2}:\d\d|\d{1,3} ?%|.{0,40}\bfollow(ing)?)$/i;
+  // better no tip than a wrong one: what's left has to be real words
+  const sound = p => { p = p.filter(x => x.split(/\s+/).filter(real).length > 1 || bare(x).length > 5 && real(x)); const all = p.join(' '); return all.split(/\s+/).filter(real).length >= 3 && score(all) >= .8 ? p : []; };
+
+  // a screenshot of a post, or of one moment in a video
   async function readPicture(canvas, onStep) {
     await start(onStep);
     onStep?.('Reading the words in your screenshot.');
-    const count = l => l.reduce((n, x) => n + x.split(/\s+/).filter(real).length, 0), rows = await readRows(canvas);
-    if (count(rows) >= 14) return rows;
-    const k = Math.min(1, 720 / canvas.width), W = Math.round(canvas.width * k), H = Math.round(canvas.height * k), c = document.createElement('canvas'); c.width = W; c.height = H;
-    const g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(canvas, 0, 0, W, H);
-    const { data } = g.getImageData(0, 0, W, H), m = masks(data, W * H), found = [];
-    for (const kind of ['light', 'dark']) for (const b of blocks(letters(m[kind], m.lum, W, H, kind === 'light'))) {
-      const p = paint(b, W), cy = (p.y0 + p.y1) / 2;
-      if (H / W > 1.95 && (cy < H * .1 || cy > H * .84 || p.x0 > W * .82) || kind === 'dark' && found.some(f => Math.min(f.y1, p.y1) > Math.max(f.y0, p.y0) && Math.min(f.x1, p.x1) > Math.max(f.x0, p.x0))) continue;
-      const got = await words(p.canvas), t = got && got.conf > 60 && clean(noTimes(got.text)); if (t) found.push({ ...p, t });
-    }
-    const shapes = found.sort((a, b) => a.y - b.y).map(f => f.t);
-    return count(shapes) >= Math.max(3, count(rows) * .6) ? shapes : rows;
-  }
-  async function readRows(canvas) {
-    await worker.setParameters({ tessedit_pageseg_mode: '4' });
-    try {
-      const { data } = await worker.recognize(canvas, {}, { blocks: true, text: false }), out = [], tall = canvas.height / canvas.width > 1.95;
-      const lines = (data.blocks || []).flatMap(b => b.paragraphs.flatMap(p => p.lines)).filter(l => !tall || l.bbox.y1 > canvas.height * .065).map(l => ({ t: l.words.filter(w => w.confidence >= 50 || w.confidence >= 25 && /^[A-Za-z0-9][A-Za-z0-9'’.,!?$%-]*$/.test(w.text)).map(w => w.text === '|' ? 'I' : w.text).filter(w => !/^#\w/.test(w)).join(' ').trim(), x: l.bbox.x0, x1: l.bbox.x1, y: l.bbox.y0, y1: l.bbox.y1, c: l.confidence }));
-      const wide = Math.max(1, ...lines.map(l => l.x1));
-      let last = null;
-      for (const l of lines) {
-        if (l.t.replace(/[^A-Za-z0-9]/g, '').length < 3 || l.c < 55 || APP.test(l.t) || (!/\s/.test(l.t) && /[._\d]/.test(l.t))) continue;
-        const on = last && l.y - last.y1 < (l.y1 - l.y) * .75 && last.x1 > wide * .72 && !/^(\d+[.)]|[-•])/.test(l.t);
-        if (on) out[out.length - 1] += ` ${l.t}`; else out.push(l.t);
-        last = l;
-      }
-      return out.map(l => noTimes(l)).filter(l => l && l.split(/\s+/).filter(real).length >= l.split(/\s+/).length * .5);
-    } finally { await worker.setParameters({ tessedit_pageseg_mode: '6' }); }
+    const W = canvas.width, H = canvas.height, lines = [];
+    for (const b of await boxes(canvas, 0, 0, W, H, 1600)) lines.push(await line(canvas, b));
+    const b = blocks(mine(lines, W, H)), half = [...b].sort((x, y) => x.h - y.h); let run = 0; const sum = b.reduce((t, x) => t + x.v, 0) / 2, main = (half.find(x => (run += x.v) >= sum) || { h: 0 }).h;
+    return sound(b.filter(x => x.conf > 70 && (x.h > main * .6 || x.rows > 2)).map(x => clean(noTimes(x.text))).filter(t => t && !CHAT.test(t)));
   }
   return { read, readPicture, toPoints, noTimes, know: list => list.forEach(t => t.toLowerCase().replace(/’/g, "'").split(/\s+/).forEach(w => extra.add(bare(w)))) };
 })();

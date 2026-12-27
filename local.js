@@ -80,7 +80,14 @@ const LOCAL = window.claude?.use ? null : (() => {
     localStorage.setItem(KEY, JSON.stringify(b.data)); data = b.data; fire();
   };
   navigator.storage?.persist?.().catch(() => {});
-  if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
+  // An app left open in the background would keep running the old version, so look for a new one each time it comes back
+  if ('serviceWorker' in navigator && location.protocol !== 'file:') {
+    const had = !!navigator.serviceWorker.controller, busy = () => document.querySelector('dialog[open]') || /^(INPUT|TEXTAREA)$/.test(document.activeElement?.tagName || ''); let fresh = false;
+    const swap = () => { if (fresh && !busy()) { fresh = false; location.reload(); } };
+    navigator.serviceWorker.addEventListener('controllerchange', () => { fresh = had; swap(); });
+    document.addEventListener('close', () => setTimeout(swap, 400), true);
+    navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(g => document.addEventListener('visibilitychange', () => { if (document.hidden) return; swap(); g.update().catch(() => {}); })).catch(() => {});
+  }
   return { db, assets, sample, key, url: id => urls[id] || '', backup, restore, count: () => Object.keys(data).length };
 })();
 const useCap = name => Promise.resolve(LOCAL ? LOCAL[name] ?? null : window.claude.use(name));

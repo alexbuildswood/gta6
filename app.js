@@ -478,7 +478,7 @@ const HINTS = [['Robberies', 'Small banks', /\bbank/i], ['Robberies', 'Pawn shop
 const sorted = tip => { const h = HINTS.find(h => h[2].test(tip)); return { tip, category: h?.[0] || 'General', subcategory: h?.[1] || '' }; };
 async function phoneRead(f, signal, onStep) {
   if (!window.Reader && typeof Reader === 'undefined') await new Promise((ok, no) => { const s = document.createElement('script'); s.src = 'reader.js'; s.onload = ok; s.onerror = () => no({ code: 'offline' }); document.head.append(s); });
-  Reader.know([...NAMES, 'loot fence fenced glitch respawn spawn spawns npcs stash safehouse mod mods sniper silencer dlc xp', ...MAP_NAMES.map(n => n[0]), ...Object.keys(SUBS), ...Object.values(SUBS).flat()]);
+  Reader.know([...NAMES, 'loot fence fenced glitch glitches respawn spawn spawns npcs stash safehouse safehouses mod mods sniper silencer dlc xp keypad lockpick lockpicks waypoint minimap getaway checkpoint autosave savegame crowbar bodyguard scrapyard chop', ...MAP_NAMES.map(n => n[0]), ...Object.keys(SUBS), ...Object.values(SUBS).flat()]);
   if (!f.type.startsWith('video/')) {
     const url = URL.createObjectURL(f), img = new Image(); img.src = url;
     try {
@@ -490,10 +490,9 @@ async function phoneRead(f, signal, onStep) {
   }
   const { v, d, close: done } = await openVideo(f, signal);
   try {
-    const n = Math.max(4, Math.min(160, Math.round(d / .4))), k = Math.min(1, 720 / Math.min(v.videoWidth, v.videoHeight)), W = Math.round(v.videoWidth * k), H = Math.round(v.videoHeight * k);
-    const c = document.createElement('canvas'); c.width = W; c.height = H; const g = c.getContext('2d', { willReadFrequently: true });
-    const grab = async i => { const s = when(v, 'seeked', 8000, signal); v.currentTime = (i + .5) / n * d; await s; g.drawImage(v, 0, 0, W, H); return { data: g.getImageData(0, 0, W, H).data, W, H }; };
-    const tip = Reader.toPoints(await Reader.read({ n, grab, signal, onStep }), d / n, n).join('\n'); return tip ? [sorted(tip)] : [];
+    const k = Math.min(1, 1080 / Math.min(v.videoWidth, v.videoHeight)), c = document.createElement('canvas'); c.width = Math.round(v.videoWidth * k); c.height = Math.round(v.videoHeight * k); const g = c.getContext('2d');
+    const draw = async t => { const s = when(v, 'seeked', 8000, signal); v.currentTime = Math.min(t, d - .02); await s; g.drawImage(v, 0, 0, c.width, c.height); return c; };
+    const tip = Reader.toPoints(await Reader.read({ dur: d, draw, signal, onStep })).join('\n'); return tip ? [sorted(tip)] : [];
   } finally { done(); }
 }
 async function readShots(files) {
@@ -524,11 +523,11 @@ async function readShots(files) {
   ctl = null;
   if (!found.length && err) {
     if (['not_granted', 'sampling_disabled', 'images_unavailable', 'capability_disabled'].includes(err.code)) $('#shotbtn').hidden = true;
-    const msg = { video: 'That video couldn’t be opened here. Try a screen recording, or a few screenshots.', rate_limited: 'You’ve hit your Claude limit for now. Try again later, or type the tip in.', image_rejected: 'That picture couldn’t be read. Try a normal screenshot.', not_granted: 'Reading reels needs your OK to use Claude. You can still type tips in.' }[LOCAL && err.code === 'rate_limited' ? '' : err.code] || { bad_key: 'Claude didn’t accept your API key. Check that you copied all of it, or make a new one.', org_blocked: 'That key’s organization doesn’t allow web pages to use it. Make a key in a personal account.', no_credit: 'Your API account is out of credit. Add some on the Claude Platform site, then try again.', offline: 'I couldn’t reach Claude. Check your connection and try again.', rate_limited: 'Claude is limiting requests right now. Wait a minute and try again.' }[err.code] || 'That didn’t work this time. Try again, or type the tip in.';
+    const msg = { video: 'That video couldn’t be opened here. Try a screen recording, or a few screenshots.', rate_limited: 'You’ve hit your Claude limit for now. Try again later, or type the tip in.', image_rejected: 'That picture couldn’t be read. Try a normal screenshot.', not_granted: 'Reading reels needs your OK to use Claude. You can still type tips in.' }[LOCAL && err.code === 'rate_limited' ? '' : err.code] || { bad_key: 'Claude didn’t accept your API key. Check that you copied all of it, or make a new one.', org_blocked: 'That key’s organization doesn’t allow web pages to use it. Make a key in a personal account.', no_credit: 'Your API account is out of credit. Add some on the Claude Platform site, then try again.', reader: 'The text reader couldn’t start on this phone. Close the app, open it again and retry.', offline: own ? 'The text reader hasn’t finished downloading. Check your connection and try again. It only needs to do this once.' : 'I couldn’t reach Claude. Check your connection and try again.', reader: 'The text reader couldn’t start on this phone. Close the app, open it again and retry.', rate_limited: 'Claude is limiting requests right now. Wait a minute and try again.' }[err.code] || 'That didn’t work this time. Try again, or type the tip in.';
     $('#sheet').innerHTML = frame('Couldn’t read it', `<p>${msg}</p>`, `${err.code === 'bad_key' ? '<button type="button" class="btn alt" data-act="rekey">Change key</button>' : ''}<button type="button" class="btn" data-act="close">OK</button>`);
     return;
   }
-  if (!found.length) { $('#sheet').innerHTML = frame('No tips found', `<p>I couldn’t see a gameplay tip in that. If the tip is spoken, turn on captions and record it again, or take a screenshot of the post’s caption.</p>`, `<button type="button" class="btn" data-act="close">OK</button>`); return; }
+  if (!found.length) { $('#sheet').innerHTML = frame(own ? 'I couldn’t read that one' : 'No tips found', own ? '<p>I didn’t find clear words on screen, so I didn’t save a wrong tip. If the tip is spoken, turn on captions and record it again, or take a screenshot of the words.</p>' : '<p>I couldn’t see a gameplay tip in that. If the tip is spoken, turn on captions and record it again, or take a screenshot of the post’s caption.</p>', `<button type="button" class="btn" data-act="close">OK</button>`); return; }
   const one = found.length === 1, saved = S.tips.find(t => t.id === fillId)?.link, each = vids.length > 1;
   sheet = { kind: 'found', n: found.length };
   $('#sheet').innerHTML = frame(one ? 'Here’s your tip' : `Found ${found.length} tips`,
