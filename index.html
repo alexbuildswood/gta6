@@ -1,0 +1,192 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>GTA 6 notebook</title>
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#ff7f9b" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#a92f53" media="(prefers-color-scheme: dark)">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="GTA 6">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
+<link rel="icon" href="icons/icon-192.png">
+<style>
+@font-face{font-family:Righteous;src:url(fonts/righteous.woff2) format("woff2");font-display:swap}
+@font-face{font-family:Figtree;src:url(fonts/figtree.woff2) format("woff2");font-weight:300 900;font-display:swap}
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#071f22);--ink:light-dark(#0b2f33,#eaf8f5);--mute:light-dark(#48666a,#9fbfbd);--line:light-dark(#d3e2e2,#21474a);--band:light-dark(#ff7f9b,#a92f53);--bandink:light-dark(#2b0a14,#ffffff);--lag:light-dark(#0b7476,#4fd0c8);--lagink:light-dark(#ffffff,#05211f);--soft:light-dark(#e5f5f3,#103438);--sun:#ffd447;--wall:light-dark(#fff3dc,#f0d9c4);--palm:light-dark(#0b4a4c,#04191b);--sea:light-dark(#0f8b8d,#0c5558)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 Figtree,system-ui,sans-serif;overflow-x:clip;padding-bottom:calc(96px + env(safe-area-inset-bottom,0px))}
+h1,h2,h3{font-family:Righteous,Figtree,system-ui,sans-serif;font-weight:400;line-height:1.08;margin:0}
+p{margin:0}small{font-size:14px;color:var(--mute)}
+button,input,select,textarea{font:inherit;color:inherit}button{background:none;border:0;padding:0;cursor:pointer;text-align:start;-webkit-tap-highlight-color:transparent}
+:focus-visible{outline:3px solid var(--lag);outline-offset:2px;border-radius:8px}
+input,select,textarea{font-size:16px;width:100%;min-height:48px;padding:10px 14px;border:1.5px solid var(--line);border-radius:12px;background:var(--bg)}
+.wrap{max-width:760px;margin:0 auto;padding-inline:18px}
+svg.i{width:23px;height:23px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:48px;padding:0 18px;border-radius:12px;background:var(--lag);color:var(--lagink);font-weight:700;white-space:nowrap}
+.btn.alt{background:var(--soft);color:var(--ink)}.btn:disabled{opacity:.5;cursor:default}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+<path id="fr" d="M0 0Q18-26 50-12Q58-8 60 2Q34-10 0 0Z"/>
+<g id="crown"><use href="#fr" transform="rotate(-8)"/><use href="#fr" transform="rotate(28)"/><use href="#fr" transform="rotate(-48) scale(.9)"/><use href="#fr" transform="scale(-1 1) rotate(-8)"/><use href="#fr" transform="scale(-1 1) rotate(28)"/><use href="#fr" transform="scale(-1 1) rotate(-48) scale(.9)"/></g>
+</defs></svg>
+<style>
+header{background:var(--band);color:var(--bandink);position:relative;overflow:hidden;border-bottom:12px solid var(--sea)}
+header .wrap{position:relative;padding-top:calc(22px + env(safe-area-inset-top,0px));min-height:124px;padding-bottom:20px;display:flex;flex-direction:column;justify-content:flex-end}
+header h1{font-size:40px}header p{font-weight:600;margin-top:4px;max-width:calc(100% - 160px)}
+#deco{position:absolute;right:0;bottom:0;height:124px;width:186px}
+#hotel{display:block;width:100%;max-width:520px;margin:6px auto -20px}
+#hotel .w{fill:light-dark(#1d6f74,#0d3c40)}#hotel .w.on{fill:var(--sun)}
+</style>
+<header><div class="wrap" id="hd">
+<svg id="deco" viewBox="0 0 186 124" aria-hidden="true"><circle cx="112" cy="84" r="54" fill="var(--sun)"/><g fill="var(--palm)"><path d="M150 124Q144 84 156 48L161 49Q153 86 160 124Z"/><use href="#crown" transform="translate(158 48) scale(.82)"/><path d="M66 124Q70 104 62 84L66 83Q76 104 73 124Z"/><use href="#crown" transform="translate(64 84) scale(.55)"/></g></svg>
+<h1 id="ttl">To-dos</h1><p id="sub">Opening your notes…</p>
+<svg id="hotel" viewBox="0 0 400 230" role="img" hidden>
+<circle cx="318" cy="84" r="58" fill="var(--sun)"/>
+<g fill="light-dark(#f2607f,#8a2443)"><rect x="6" y="150" width="60" height="80"/><rect x="50" y="122" width="44" height="108"/><rect x="304" y="138" width="50" height="92"/><rect x="346" y="164" width="50" height="66"/></g>
+<rect x="194" y="0" width="12" height="70" rx="3" fill="var(--sea)"/>
+<g fill="var(--wall)"><rect x="172" y="26" width="56" height="40"/><rect x="148" y="42" width="104" height="30"/><rect x="88" y="58" width="224" height="172" rx="12"/><rect x="88" y="120" width="224" height="110"/></g>
+<rect x="194" y="0" width="12" height="44" rx="3" fill="var(--sea)"/>
+<path d="M308 60Q312 64 312 72V230H306V60Z" fill="#0b2f33" opacity=".16"/>
+<g id="ledges" fill="light-dark(#ff7f9b,#c94a6e)"></g><g id="wins"></g>
+<rect x="168" y="211" width="64" height="5" fill="var(--sea)"/><rect x="180" y="216" width="40" height="14" fill="var(--palm)"/>
+<g fill="var(--palm)"><path d="M44 230Q34 170 48 118L54 119Q43 172 55 230Z"/><use href="#crown" transform="translate(50 118) scale(.78)"/><path d="M344 230Q356 160 346 96L352 95Q366 162 356 230Z"/><use href="#crown" transform="translate(349 96) scale(.86)"/></g>
+</svg>
+</div></header>
+<style>
+main{padding-block:20px 24px}
+#net{background:var(--sun);color:#0b2f33;border-radius:12px;padding:12px 14px;margin-bottom:18px;font-weight:600}
+.left{display:block;width:100%;background:var(--soft);border-radius:14px;padding:14px 16px;margin-bottom:18px}
+.left b{display:block;font-weight:700;margin-bottom:3px}.left span{display:block;white-space:pre-wrap;overflow-wrap:anywhere}.left small{display:block;margin-top:6px}
+.add{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;margin-bottom:14px}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:14px}.two .btn:only-child,.two .btn[hidden]+*{grid-column:1/-1}
+.chips{display:flex;gap:8px;overflow-x:auto;scrollbar-width:none;margin:0 -18px 8px;padding:3px 18px}
+.chips button{flex:none;min-height:44px;padding:0 15px;border-radius:22px;background:var(--soft);font-weight:600}
+.chips [aria-pressed=true]{background:var(--ink);color:var(--bg)}
+.chips.sub button{background:none;border:1.5px solid var(--line)}.chips.sub [aria-pressed=true]{background:var(--lag);border-color:var(--lag);color:var(--lagink)}
+ul.l{list-style:none;margin:0;padding:0}ul.l>li{border-top:1.5px solid var(--line)}ul.l>li:first-child{border-top:0}
+.t{display:flex;align-items:flex-start;gap:6px;padding:7px 0}
+.ck{width:48px;height:48px;margin-left:-10px;flex:none;display:grid;place-items:center}
+.ck i{width:28px;height:28px;border:2.5px solid var(--lag);border-radius:8px;display:grid;place-items:center;color:transparent}
+.ck[aria-checked=true] i{background:var(--lag);color:var(--lagink)}.ck svg{width:19px;height:19px;stroke-width:3.2}
+.tx{flex:1;padding:11px 0;overflow-wrap:anywhere}.tx b{font-weight:600;display:block;font-size:17px;line-height:1.35}.tx small{display:block;margin-top:2px;white-space:pre-wrap}
+.off .tx b{color:var(--mute);text-decoration:line-through}
+.ic{width:46px;height:48px;flex:none;display:grid;place-items:center;color:var(--mute);border-radius:12px}.ic[aria-pressed=true]{color:light-dark(#8a6400,#ffd447)}.ic[aria-pressed=true] svg{fill:var(--sun)}
+.tip{padding:14px 0 12px}.tip>button{display:block;width:100%;font-size:17px;line-height:1.4;font-weight:500;overflow-wrap:anywhere;white-space:pre-wrap;padding:2px 0}
+.tip.bad>button{color:var(--mute);text-decoration:line-through}
+.meta{display:flex;flex-wrap:wrap;gap:2px 14px;align-items:center;font-size:14px;color:var(--mute);margin-top:4px}.meta a{color:var(--lag);font-weight:700;min-height:44px;display:inline-flex;align-items:center}
+.acts{display:flex;gap:8px;margin-top:6px;align-items:center}
+.acts button{min-height:44px;padding:0 13px;border-radius:12px;background:var(--soft);font-weight:600;font-size:15px;white-space:nowrap}.acts [aria-pressed=true]{background:var(--lag);color:var(--lagink)}.acts .no[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+.acts .del{margin-left:auto;background:none;padding:0;width:44px;display:grid;place-items:center;color:var(--mute)}
+@media(max-width:379px){.acts button{padding:0 10px;font-size:14px}}
+.empty{padding:22px 0;color:var(--mute);max-width:44ch}.empty b{display:block;color:var(--ink);font-size:18px;margin-bottom:4px}
+details{border-top:1.5px solid var(--line);margin-top:10px}summary{min-height:52px;display:flex;align-items:center;justify-content:space-between;gap:12px;font-weight:700;cursor:pointer;list-style:none}summary::-webkit-details-marker{display:none}summary svg{transition:transform .15s}details[open]>summary svg{transform:rotate(90deg)}
+.ch{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:8px;margin:10px 0 20px}.ch button{min-height:52px;border-radius:12px;background:var(--soft);text-align:center;font:400 22px Righteous,Figtree,sans-serif}.ch [aria-pressed=true]{background:var(--ink);color:var(--bg)}
+.gate{background:var(--sun);color:#0b2f33;border-radius:14px;padding:15px 17px;margin-bottom:8px}.gate h2{font-size:22px}.gate p{margin-top:5px;font-weight:500}
+.grp{font-size:24px;margin:30px 0 4px}
+.ln{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 12px;align-items:center;padding:12px 0}.ln b{font-weight:600;display:block;line-height:1.3}.ln small{display:block}
+.stp{display:grid;grid-template-columns:44px 74px 44px;gap:4px}.stp.m{grid-template-columns:44px 92px 44px}.stp button{min-height:46px;border-radius:12px;background:var(--soft);text-align:center;font-size:22px;font-weight:600}.stp input{padding:0 4px;text-align:center;font-weight:700;min-height:46px;font-variant-numeric:tabular-nums}
+.bar{grid-column:1/-1;height:7px;border-radius:4px;background:var(--soft);overflow:hidden}.bar i{display:block;height:100%;background:var(--lag);width:0}.ln.on .bar i{background:var(--sun)}
+.src{font-size:15px;color:var(--mute);padding-bottom:12px}.src a{color:var(--lag);font-weight:600}.src p{margin-bottom:10px}
+.hint{background:var(--soft);border-radius:14px;padding:14px 16px}
+</style>
+<main class="wrap">
+<p id="net" role="status" hidden></p>
+
+<section id="v-todos">
+<button class="left" data-act="left" id="leftbox"><b>Where I left off</b><span id="lefttx"></span><small id="leftat"></small></button>
+<form class="add" id="fadd"><input id="newtodo" aria-label="New to-do" placeholder="What do you want to do next?" autocomplete="off" enterkeyhint="done" maxlength="400"><button class="btn">Add</button></form>
+<div class="chips" id="whos" role="group" aria-label="Show to-dos for"></div>
+<ul class="l" id="ltodos"></ul>
+<details id="donebox" hidden><summary><span id="donen"></span><svg class="i" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></svg></summary><ul class="l" id="ldone"></ul><button class="btn alt" data-act="cleardone" style="margin:10px 0">Clear finished</button></details>
+<details id="backup" hidden style="margin-top:26px"><summary>Backup<svg class="i" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></svg></summary><p class="maphint">Your notes, map and pins are saved only on this phone. Save a copy somewhere safe now and then.</p><div class="two"><button class="btn alt" data-act="backup">Save a backup</button><button class="btn alt" data-act="restore">Restore one</button></div><input id="backfile" type="file" accept="application/json,.json" hidden></details>
+</section>
+
+<section id="v-tips" hidden>
+<div class="two"><button class="btn" data-act="addtip">Add a tip</button><button class="btn alt" data-act="shot" id="shotbtn" hidden>From a reel</button></div>
+<input id="shotfile" type="file" accept="image/png,image/jpeg,image/webp,video/*" multiple hidden>
+<input id="tipq" type="search" aria-label="Search tips" placeholder="Search tips" autocomplete="off" style="margin-bottom:12px">
+<div class="chips" id="cats" role="group" aria-label="Tip category"></div>
+<div class="chips sub" id="subs" role="group" aria-label="Subcategory" hidden></div>
+<ul class="l" id="ltips"></ul>
+</section>
+
+<section id="v-places" hidden>
+<div class="setmap" id="setup" hidden></div>
+<div class="two"><button class="btn" data-act="addplace">Add a place</button></div>
+<input id="mapfile" type="file" accept="image/png,image/jpeg,image/webp" hidden>
+<div class="chips" id="ptypes" role="group" aria-label="Kind of place"></div>
+<ul class="l" id="lplaces"></ul>
+<button class="link" id="newmap" data-act="mainmap" hidden>Replace the main map</button>
+</section>
+
+<section id="v-missables" hidden>
+<h2 style="font-size:24px">Which chapter are you in?</h2>
+<div class="ch" id="chs" role="group" aria-label="Chapter"></div>
+<div id="miss"></div>
+</section>
+
+<section id="v-complete" hidden>
+<p class="hint">The game keeps the official count. Pause, open the Map, then press R1 or RB until you reach Progress. Copy your numbers here to see what’s left.</p>
+<div id="lines"></div>
+</section>
+
+<details id="srcs" hidden><summary>Where this comes from<svg class="i" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></svg></summary><div class="src">
+<p>Gathered from fan guides on December 27, 2026. The game is still new, and the guides disagree in places, so treat the timing as a safe guess.</p>
+<p>What disappears: <a href="https://gtaplaybook.com/gta6/missables/" target="_blank" rel="noopener">GTA Playbook</a>, <a href="https://discoverleonida.app/guides/missables/" target="_blank" rel="noopener">DiscoverLeonida</a>, <a href="https://meowdb.com/gta6/missables" target="_blank" rel="noopener">MeowDB</a>, <a href="https://gtaculture.com/guides/gta-6-missables" target="_blank" rel="noopener">GTA Culture</a>, <a href="https://gta6briefing.com/guides/gta-6-missables" target="_blank" rel="noopener">GTA 6 Briefing</a>. These pages show spoilers for every chapter.</p>
+<p>This is an unofficial fan-made notebook. It isn’t connected with Rockstar Games.</p>
+<p>The 100% list: <a href="https://games.gg/grand-theft-auto-vi/guides/gta-6-complete-checklist/" target="_blank" rel="noopener">GAMES.GG</a>, <a href="https://stealthygaming.com/gta-6-100-percent-checklist/" target="_blank" rel="noopener">Stealthy Gaming</a>.</p></div></details>
+</main>
+<style>
+#dock{position:fixed;inset:auto 0 0;background:var(--bg);border-top:1.5px solid var(--line);padding-bottom:env(safe-area-inset-bottom,0px);z-index:5}
+#dock div{max-width:600px;margin:auto;display:grid;grid-template-columns:repeat(5,minmax(0,1fr))}
+#dock a{display:grid;justify-items:center;gap:3px;padding:9px 0 9px;font-size:13px;font-weight:600;color:var(--mute);text-decoration:none;border-top:4px solid transparent;margin-top:-1.5px}
+#dock a[aria-current]{color:var(--ink);border-color:light-dark(#ff7f9b,#ff7f9b)}#dock a[aria-current] svg{stroke-width:2.7}
+#toast{position:fixed;left:50%;translate:-50% 0;bottom:calc(88px + env(safe-area-inset-bottom,0px));background:var(--ink);color:var(--bg);border-radius:14px;padding:6px 10px 6px 16px;display:flex;align-items:center;gap:8px;z-index:9;width:max-content;max-width:calc(100vw - 32px);min-height:48px;font-weight:600}
+#toast button{font-weight:700;padding:0 8px;min-height:44px;text-decoration:underline;text-underline-offset:3px}
+dialog{border:0;padding:0;margin:auto auto 0;width:100%;max-width:560px;max-height:92dvh;background:var(--bg);color:var(--ink);border-radius:22px 22px 0 0;overflow:hidden}dialog::backdrop{background:#031214b3}
+@media(min-width:640px){dialog{margin:auto;border-radius:22px}}
+#sheet form{display:flex;flex-direction:column;max-height:92dvh}
+.sh{display:flex;align-items:center;padding:14px 8px 6px 20px}.sh h2{flex:1;font-size:24px}
+.sb{overflow-y:auto;padding:8px 20px 18px;display:grid;gap:16px;overscroll-behavior:contain}
+.sb label{display:block;font-weight:600;font-size:15px}.sb label>input,.sb label>select,.sb label>textarea{margin-top:6px;font-weight:400}
+textarea{min-height:108px;resize:vertical;line-height:1.45}
+.sb .each{display:flex;align-items:center;gap:12px;min-height:44px}.each input{width:24px;min-height:24px;height:24px;margin:0!important;accent-color:var(--lag);flex:none}
+.seg{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:4px;background:var(--soft);border-radius:14px;padding:4px;border:0;margin:0}.seg label{text-align:center;position:relative}.seg input{position:absolute;inset:0;opacity:0;min-height:0;margin:0!important;height:100%;cursor:pointer}.seg span{display:grid;place-items:center;min-height:44px;border-radius:11px}.seg input:checked+span{background:var(--ink);color:var(--bg)}.seg input:focus-visible+span{outline:3px solid var(--lag);outline-offset:2px}
+.sf{padding:12px 20px calc(16px + env(safe-area-inset-bottom,0px));border-top:1.5px solid var(--line);display:flex;gap:10px}.sf .btn{flex:1}
+.found{display:grid;grid-template-columns:32px minmax(0,1fr);gap:8px 10px;align-items:start;border-top:1.5px solid var(--line);padding-top:14px}.found:first-of-type{border:0;padding-top:0}.found>input{width:26px;height:26px;min-height:26px;margin-top:10px;accent-color:var(--lag)}.found textarea{min-height:76px}.found .pair,.found>label{grid-column:2}.found.one{grid-template-columns:minmax(0,1fr)}.found.one>*{grid-column:1}.pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 10px}.pair .own{grid-column:1/-1}.pair select{padding-inline:12px 6px;text-overflow:ellipsis}
+.lb{display:block;font-weight:600;font-size:15px;margin-bottom:6px}.maphint{font-size:15px;color:var(--mute);margin-bottom:8px}
+.th{position:relative;width:76px;height:76px;flex:none;border-radius:12px;overflow:hidden;background:var(--soft)}.th.none{display:grid;place-content:center;justify-items:center;gap:3px;font-size:13px;font-weight:600;color:var(--mute)}
+.tm{position:absolute;display:block}.tm img{width:100%;height:100%;display:block}
+.pin{position:absolute;width:30px;height:40px;transform:translate(-50%,-97%);pointer-events:none}.pin svg{display:block;width:100%;height:100%}.th .pin{width:21px;height:28px}
+.pl{gap:12px;padding:10px 0}.pl .tx{padding:4px 0}
+.setmap{display:grid;gap:10px;background:var(--soft);border-radius:14px;padding:16px;margin-bottom:16px}.setmap h3{font-size:21px}.setmap .btn.alt{background:var(--bg);text-decoration:none}.setmap .maphint{margin:0}.sb .setmap{margin-bottom:4px}
+.link{min-height:48px;font-weight:600;text-decoration:underline;text-underline-offset:4px;color:var(--mute)}
+.mv{position:relative}.ms{overflow:auto;max-height:54dvh;touch-action:pan-x pan-y;border-radius:14px;background:var(--soft);overscroll-behavior:contain;scrollbar-width:none}.mi{position:relative;width:100%}.mi img{display:block;width:100%;height:100%;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;pointer-events:none}.mv.ed .mi{cursor:crosshair}
+.mz{position:absolute;right:10px;bottom:10px;display:grid;gap:6px}.mz button{width:46px;height:46px;border-radius:12px;background:var(--ink);color:var(--bg);font-size:24px;font-weight:600;text-align:center}
+.dots{height:7px;border-radius:4px;background:var(--soft);overflow:hidden}.dots i{display:block;width:34%;height:100%;border-radius:4px;background:var(--lag);animation:go 1.3s ease-in-out infinite alternate}@keyframes go{to{transform:translateX(194%)}}
+</style>
+<nav id="dock" aria-label="Sections"><div>
+<a href="#todos"><svg class="i" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="4"/><path d="m8.5 12.2 2.6 2.6 4.8-5.4"/></svg>To-dos</a>
+<a href="#tips"><svg class="i" viewBox="0 0 24 24"><path d="M9 18h6M10 21h4M8.2 14.5a6 6 0 1 1 7.6 0c-.6.5-.8 1-.8 1.5H9c0-.5-.2-1-.8-1.5Z"/></svg>Tips</a>
+<a href="#places"><svg class="i" viewBox="0 0 24 24"><path d="M12 21s7-6 7-11.5a7 7 0 1 0-14 0C5 15 12 21 12 21Z"/><circle cx="12" cy="9.5" r="2.4"/></svg>Places</a>
+<a href="#missables"><svg class="i" viewBox="0 0 24 24"><path d="M7 3h10M7 21h10M8 3c0 5 8 5 8 9s-8 4-8 9M16 3c0 5-8 5-8 9s8 4 8 9"/></svg>Don’t miss</a>
+<a href="#complete"><svg class="i" viewBox="0 0 24 24"><path d="M5 21V8l7-5 7 5v13M3 21h18M9 11h.01M15 11h.01M9 16h.01M15 16h.01"/></svg>100%</a>
+</div></nav>
+<dialog id="sheet"></dialog>
+<div id="toast" role="status" hidden></div>
+<script src="data.js"></script>
+<script src="mapnames.js"></script>
+<script src="local.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
