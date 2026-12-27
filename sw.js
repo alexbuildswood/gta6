@@ -1,5 +1,5 @@
 // Keeps the notebook opening without a connection. Always asks for the newest files when online.
-const C = 'gta6-f6cf99e783', FILES = ['./', 'app.js', 'data.js', 'mapnames.js', 'local.js', 'reader.js', 'manifest.webmanifest', 'fonts/righteous.woff2', 'fonts/figtree.woff2', 'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png'];
+const C = 'gta6-ac91528942', FILES = ['./', 'app.js', 'data.js', 'mapnames.js', 'local.js', 'reader.js', 'manifest.webmanifest', 'fonts/righteous.woff2', 'fonts/figtree.woff2', 'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png'];
 self.addEventListener('install', e => e.waitUntil(caches.open(C).then(c => c.addAll(FILES.map(u => new Request(u, { cache: 'reload' })))).then(() => self.skipWaiting())));
 self.addEventListener('activate', e => e.waitUntil((async () => {
   await Promise.all((await caches.keys()).filter(k => k.startsWith('gta6-') && k !== C || k.startsWith('ocr-') && k !== 'ocr-8').map(k => caches.delete(k)));

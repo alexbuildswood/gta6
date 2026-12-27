@@ -41,6 +41,24 @@ const LOCAL = window.claude?.use ? null : (() => {
   const CK = 'gta6-claude-key', MODEL = 'claude-sonnet-5-6';
   const key = { get: () => { try { return localStorage.getItem(CK) || ''; } catch { return ''; } }, set: v => v ? localStorage.setItem(CK, v) : localStorage.removeItem(CK) };
   const asB64 = blob => new Promise((ok, no) => { const f = new FileReader(); f.onload = () => ok(f.result.split(',')[1]); f.onerror = () => no({ code: 'image_rejected' }); f.readAsDataURL(blob); });
+  const ask = async (k, body, signal) => {
+    let r;
+    try {
+      r = await fetch('https://api.anthropic.com/v1/messages', {
+        method: 'POST', signal,
+        headers: { 'content-type': 'application/json', 'x-api-key': k, 'anthropic-version': '2023-06-01', 'anthropic-dangerous-direct-browser-access': 'true' },
+        body: JSON.stringify({ model: MODEL, ...body }),
+      });
+    } catch (e) { throw { code: e?.name === 'AbortError' ? 'cancelled' : 'offline' }; }
+    const got = await r.json().catch(() => ({}));
+    if (!r.ok) {
+      const why = String(got.error?.message || '');
+      throw { code: /CORS/i.test(why) ? 'org_blocked' : /credit|billing/i.test(why) ? 'no_credit' : r.status === 401 || r.status === 403 ? 'bad_key' : r.status === 429 ? 'rate_limited' : r.status === 413 ? 'image_rejected' : 'upstream_error', message: why };
+    }
+    return got;
+  };
+  // the smallest question there is, to see that a key works and has credit before it's saved
+  key.check = k => ask(k, { max_tokens: 1, messages: [{ role: 'user', content: 'Hi' }] });
   const sample = {
     limits: async () => ({ images: { maxCount: 12 } }),
     json: async (prompt, { images = [], signal } = {}) => {
@@ -48,20 +66,8 @@ const LOCAL = window.claude?.use ? null : (() => {
       const content = [];
       for (const b of images) content.push({ type: 'image', source: { type: 'base64', media_type: b.type || 'image/jpeg', data: await asB64(b) } });
       content.push({ type: 'text', text: prompt });
-      let r;
-      try {
-        r = await fetch('https://api.anthropic.com/v1/messages', {
-          method: 'POST', signal,
-          headers: { 'content-type': 'application/json', 'x-api-key': key.get(), 'anthropic-version': '2023-06-01', 'anthropic-dangerous-direct-browser-access': 'true' },
-          body: JSON.stringify({ model: MODEL, max_tokens: 8000, messages: [{ role: 'user', content }] }),
-        });
-      } catch (e) { throw { code: e?.name === 'AbortError' ? 'cancelled' : 'offline' }; }
-      const body = await r.json().catch(() => ({}));
-      if (!r.ok) {
-        const why = String(body.error?.message || '');
-        throw { code: /CORS/i.test(why) ? 'org_blocked' : /credit|billing/i.test(why) ? 'no_credit' : r.status === 401 || r.status === 403 ? 'bad_key' : r.status === 429 ? 'rate_limited' : r.status === 413 ? 'image_rejected' : 'upstream_error', message: why };
-      }
-      const text = (body.content || []).filter(b => b.type === 'text').map(b => b.text).join('');
+      const got = await ask(key.get(), { max_tokens: 8000, messages: [{ role: 'user', content }] }, signal);
+      const text = (got.content || []).filter(b => b.type === 'text').map(b => b.text).join('');
       const from = text.search(/[[{]/), to = Math.max(text.lastIndexOf('}'), text.lastIndexOf(']'));
       try { return JSON.parse(text.slice(from, to + 1)); } catch { throw { code: 'invalid_json' }; }
     },

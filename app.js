@@ -348,8 +348,7 @@ function submit() {
   const v = id => ($(`#${id}`)?.value || '').trim(), { kind, id } = sheet, now = Date.now();
   if (kind === 'found') return saveFound();
   if (kind === 'key') {
-    if (!/^sk-ant-\S{20,}$/.test(v('k-key'))) { toast('That doesn’t look like a Claude API key. It starts with sk-ant.'); return $('#k-key').focus(); }
-    LOCAL.key.set(v('k-key')); return askMedia(fillId);
+    return saveKey(v('k-key'));
   }
   if (kind === 'left') { write('state/left', d => d.set({ text: v('f-text'), at: now })); return close(); }
   if (kind === 'todo') {
@@ -386,14 +385,31 @@ function submit() {
 let fillId = null;                                  // the link-only tip being written up, if any
 function askKey() {
   sheet = { kind: 'key' };
-  $('#sheet').innerHTML = frame('Connect Claude', `<p>Your phone reads reels for free. Claude is better with fancy captions and busy backgrounds, but in this app it needs your own API key, which is paid for separately from your Claude plan. A reel costs roughly 5 cents or less.</p><a class="btn alt" href="https://platform.claude.com/keys/api-keys" target="_blank" rel="noopener">Get a key</a><label>Your API key<input id="k-key" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="sk-ant-…"></label><p class="maphint">It’s saved only on this phone and sent only to Anthropic. It isn’t in your backups.</p>`, `<button class="btn">Save key</button>`);
+  $('#sheet').innerHTML = frame('Connect Claude', `<p>Claude watches your recording and writes the tip. Set this up once and it stays connected on this phone.</p><ol class="steps"><li>Open Claude’s key page and sign in.</li><li>Add credit under Billing. It’s separate from your Claude plan, and a reel costs around 5 cents.</li><li>Create a key, copy it and paste it here.</li></ol><a class="btn alt" href="https://platform.claude.com/settings/keys" target="_blank" rel="noopener">Open the key page</a><label>Your key<input id="k-key" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="sk-ant-…"></label><p class="maphint" id="k-say" role="status">It’s saved only on this phone and sent only to Anthropic. It isn’t in your backups.</p><button type="button" class="link" data-act="nokey">Skip, and only copy the words on screen</button>`, `<button class="btn" id="k-go">Connect</button>`);
   if (!$('#sheet').open) $('#sheet').showModal();
 }
+async function saveKey(k) {
+  const say = t => { const e = $('#k-say'); if (e) { e.textContent = t; e.classList.add('say'); } }, go = $('#k-go');
+  if (!/^sk-ant-\S{20,}$/.test(k)) { say('That doesn’t look like a key. A Claude key starts with sk-ant and is one long line.'); return $('#k-key').focus(); }
+  go.disabled = true; go.textContent = 'Checking your key'; say('Checking that it works. This takes a few seconds.');
+  try { await LOCAL.key.check(k); }
+  catch (e) {
+    if (sheet?.kind !== 'key' || !$('#k-go')) return;
+    go.disabled = false; go.textContent = 'Connect';
+    return say({ bad_key: 'Claude didn’t accept that key. Copy all of it again, or make a new one.', no_credit: 'The key is good, but the account has no credit yet. Add some under Billing, then tap Connect again.', org_blocked: 'That account doesn’t allow keys in web apps. Make the key in a personal account.', offline: 'I couldn’t reach Claude. Check your connection and tap Connect again.', rate_limited: 'Claude is busy. Wait a minute and tap Connect again.' }[e?.code] || 'That didn’t work. Tap Connect to try again.');
+  }
+  LOCAL.key.set(k); drawKey();
+  if (sheet?.kind === 'key') askMedia(fillId);
+  toast('Claude is connected');
+}
+const drawKey = () => { const e = $('#ckey'); if (e) e.innerHTML = LOCAL.key.get() ? 'Claude is connected on this phone. <button type="button" class="link" data-act="dropkey">Disconnect</button>' : ''; };
+let words = false;                                    // phone app only: skip Claude and just copy the words
 function askMedia(id) {
-  fillId = id || null; sheet = { kind: 'media' };
-  if (LOCAL) {
-    const claude = !!LOCAL.key.get();
-    $('#sheet').innerHTML = frame('Read a reel', `<p>Pick a video of the reel. A screen recording works, and so does a saved copy. Each video becomes one tip, in bullet points.</p><p>${claude ? 'Claude writes it up. It' : 'Your phone copies the words it can read. It'} can’t hear the sound, so make sure captions are showing. For tips in the post’s caption, use a screenshot.</p><button type="button" class="link" data-act="${claude ? 'dropkey' : 'shotkey'}">${claude ? 'Stop using Claude and read on my phone' : 'Have Claude write it up instead (needs a key)'}</button>`, `<button type="button" class="btn" data-act="pick">Choose a video or screenshots</button>`);
+  fillId = id || null;
+  if (LOCAL && !LOCAL.key.get() && !words) return askKey();
+  sheet = { kind: 'media' };
+  if (LOCAL && !LOCAL.key.get()) {
+    $('#sheet').innerHTML = frame('Copy the words', `<p>Your phone copies the words it can read on screen. It can’t understand the video or write it up as notes, so expect to fix a few lines.</p><button type="button" class="link" data-act="shotkey">Have Claude write the tip instead</button>`, `<button type="button" class="btn" data-act="pick">Choose a video or screenshots</button>`);
     if (!$('#sheet').open) $('#sheet').showModal();
     return;
   }
@@ -551,7 +567,7 @@ function saveFound() {
 // ---------- taps ----------
 const ACT = {
   left: () => open('left'), addtip: () => open('tip'), addplace: () => open('place'), close,
-  shot: () => askMedia(), rekey: () => { LOCAL.key.set(''); askKey(); }, dropkey: () => { LOCAL.key.set(''); askMedia(fillId); toast('Key removed. Your phone will read reels.'); }, shotkey: () => askKey(), fill: (b, id) => askMedia(id), pick: () => $('#shotfile').click(),
+  shot: () => { words = false; askMedia(); }, rekey: () => { LOCAL.key.set(''); askKey(); }, nokey: () => { words = true; askMedia(fillId); }, dropkey: () => { LOCAL.key.set(''); drawKey(); toast('Claude is disconnected'); }, shotkey: () => askKey(), fill: (b, id) => askMedia(id), pick: () => $('#shotfile').click(),
   who: b => { who = b.dataset.v; drawTodos(); }, cat: b => { cat = b.dataset.v; sub = 'All'; drawTips(); }, sub: b => { sub = b.dataset.v; drawTips(); }, ptype: b => { ptype = b.dataset.v; drawPlaces(); },
   done: (b, id) => { const t = S.todos.find(x => x.id === id); patch('todos', id, { done: !t.done, doneAt: t.done ? 0 : Date.now() }); },
   star: (b, id) => patch('todos', id, { star: !S.todos.find(x => x.id === id).star }),
@@ -661,7 +677,7 @@ async function helper() {
 }
 // Outside Claude the notes live only on this phone, so offer a copy to keep
 if (LOCAL) {
-  $('#backup').hidden = false;
+  $('#backup').hidden = false; $('#backup').insertAdjacentHTML('beforeend', '<p class="maphint" id="ckey" style="margin:8px 0 0"></p>'); drawKey();
   ACT.backup = async () => {
     try {
       const file = new File([await LOCAL.backup()], 'gta-6-notebook-backup.json', { type: 'application/json' });
