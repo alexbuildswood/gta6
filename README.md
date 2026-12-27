@@ -4,9 +4,9 @@ A phone notebook to keep open while playing: to-dos, tips, places with map pins,
 
 Notes, pins and the map picture stay in the browser on the phone. No map is included: the app links to Rockstar's free download so you can add your own copy.
 
-Reading tips from a reel is optional. It uses your own Claude API key, which you type in on your phone. The key is saved only there, and the frames from the video you pick go straight to Anthropic.
+Tips can be read from a video or screenshot. The phone does this itself with Tesseract.js, and nothing leaves it. You can choose to use Claude instead with your own API key, which is saved only on the phone; then frames from the video you pick go straight to Anthropic.
 
 ## Put it on your Home Screen
 Open the page in Safari, tap Share, then Add to Home Screen, and leave Open as Web App on. Always open it from that icon, because Safari and the icon keep separate notes.
 
-Unofficial and fan-made. Not connected with Rockstar Games or Take-Two. Fonts: Righteous and Figtree (SIL Open Font License).
+Unofficial and fan-made. Not connected with Rockstar Games or Take-Two. Fonts: Righteous and Figtree (SIL Open Font License). Text reader: Tesseract.js and Tesseract (Apache 2.0).

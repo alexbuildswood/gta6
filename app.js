@@ -386,14 +386,18 @@ function submit() {
 let fillId = null;                                  // the link-only tip being written up, if any
 function askKey() {
   sheet = { kind: 'key' };
-  $('#sheet').innerHTML = frame('Connect Claude', `<p>Claude reads the reels. In this app it needs your own API key, which is paid for separately from your Claude plan. A reel costs roughly 5 cents or less.</p><a class="btn alt" href="https://platform.claude.com/keys/api-keys" target="_blank" rel="noopener">Get a key</a><label>Your API key<input id="k-key" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="sk-ant-…"></label><p class="maphint">It’s saved only on this phone and sent only to Anthropic. It isn’t in your backups.</p>`, `<button class="btn">Save key</button>`);
+  $('#sheet').innerHTML = frame('Connect Claude', `<p>Your phone reads reels for free. Claude is better with fancy captions and busy backgrounds, but in this app it needs your own API key, which is paid for separately from your Claude plan. A reel costs roughly 5 cents or less.</p><a class="btn alt" href="https://platform.claude.com/keys/api-keys" target="_blank" rel="noopener">Get a key</a><label>Your API key<input id="k-key" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="sk-ant-…"></label><p class="maphint">It’s saved only on this phone and sent only to Anthropic. It isn’t in your backups.</p>`, `<button class="btn">Save key</button>`);
   if (!$('#sheet').open) $('#sheet').showModal();
 }
 function askMedia(id) {
-  fillId = id || null;
-  if (LOCAL && !LOCAL.key.get()) return askKey();
-  sheet = { kind: 'media' };
-  $('#sheet').innerHTML = frame('Read a reel', `<p>Pick a video of the reel. A screen recording works, and so does a saved copy. Claude copies the words on screen as one tip. If you pick several videos, each becomes its own tip.</p><p>Claude can’t hear the sound, so turn on captions before you record. If the tips are in the post’s caption, a screenshot of that works better.</p>${LOCAL ? '<button type="button" class="link" data-act="dropkey">Remove my Claude key</button>' : ''}`, `<button type="button" class="btn" data-act="pick">Choose a video or screenshots</button>`);
+  fillId = id || null; sheet = { kind: 'media' };
+  if (LOCAL) {
+    const claude = !!LOCAL.key.get();
+    $('#sheet').innerHTML = frame('Read a reel', `<p>Pick a video of the reel. A screen recording works, and so does a saved copy. Each video becomes one tip, in the words shown on screen.</p><p>${claude ? 'Claude' : 'Your phone'} can’t hear the sound, so make sure captions are showing. For tips in the post’s caption, use a screenshot.</p><button type="button" class="link" data-act="${claude ? 'dropkey' : 'shotkey'}">${claude ? 'Stop using Claude and read on my phone' : 'Use Claude instead (needs an API key)'}</button>`, `<button type="button" class="btn" data-act="pick">Choose a video or screenshots</button>`);
+    if (!$('#sheet').open) $('#sheet').showModal();
+    return;
+  }
+  $('#sheet').innerHTML = frame('Read a reel', `<p>Pick a video of the reel. A screen recording works, and so does a saved copy. Claude copies the words on screen as one tip. If you pick several videos, each becomes its own tip.</p><p>Claude can’t hear the sound, so turn on captions before you record. If the tips are in the post’s caption, a screenshot of that works better.</p>`, `<button type="button" class="btn" data-act="pick">Choose a video or screenshots</button>`);
   if (!$('#sheet').open) $('#sheet').showModal();
 }
 const when = (el, name, ms, signal) => new Promise((ok, no) => {
@@ -401,9 +405,9 @@ const when = (el, name, ms, signal) => new Promise((ok, no) => {
   const good = () => end(ok), bad = () => end(no, { code: 'video' }), stop = () => end(no, { code: 'cancelled' }), t = setTimeout(bad, ms);
   el.addEventListener(name, good); el.addEventListener('error', bad); signal.addEventListener('abort', stop);
 });
-// Evenly spaced frames, four to a picture so captions stay readable and more of the video fits
-async function videoStrips(file, maxPics, signal) {
-  const v = document.createElement('video'), url = URL.createObjectURL(file), out = [];
+async function openVideo(file, signal) {
+  const v = document.createElement('video'), url = URL.createObjectURL(file);
+  const close = () => { v.removeAttribute('src'); v.load(); v.remove(); URL.revokeObjectURL(url); };
   Object.assign(v, { muted: true, playsInline: true, preload: 'auto' });
   v.style.cssText = 'position:fixed;left:0;top:0;width:2px;height:2px;opacity:.01;pointer-events:none';
   document.body.append(v);
@@ -412,8 +416,15 @@ async function videoStrips(file, maxPics, signal) {
     v.src = url; v.load(); v.play().then(() => v.pause(), () => {});       // phones only decode after a play
     await ready; v.pause();
     if (!isFinite(v.duration)) { const s = when(v, 'seeked', 8000, signal); v.currentTime = 1e7; await s; }
-    const d = isFinite(v.duration) ? v.duration : v.currentTime, a = v.videoWidth / v.videoHeight;
-    if (!d || !a) throw { code: 'video' };
+    const d = isFinite(v.duration) ? v.duration : v.currentTime;
+    if (!d || !v.videoWidth) throw { code: 'video' };
+    return { v, d, close };
+  } catch (e) { close(); throw e; }
+}
+// Evenly spaced frames, four to a picture so captions stay readable and more of the video fits
+async function videoStrips(file, maxPics, signal) {
+  const { v, d, close: done } = await openVideo(file, signal), a = v.videoWidth / v.videoHeight, out = [];
+  try {
     const n = Math.max(4, Math.min(maxPics * 4, 48, Math.ceil(d / .8 / 4) * 4)), cols = a < 1 ? 4 : 2;
     const h = Math.round(Math.min(v.videoHeight, Math.sqrt(1.15e6 / 4 / a))), w = Math.round(h * a);
     const c = document.createElement('canvas'); c.width = w * cols; c.height = h * 4 / cols;
@@ -424,7 +435,7 @@ async function videoStrips(file, maxPics, signal) {
       if (k === 3) out.push(await new Promise(r => c.toBlob(r, 'image/jpeg', .86)));
     }
     return out;
-  } finally { v.removeAttribute('src'); v.load(); v.remove(); URL.revokeObjectURL(url); }
+  } finally { done(); }
 }
 const RULES = () => `Copy, don't write. Use the exact words shown, in the order shown. Don't summarize, reword, explain, correct, or add an introduction, a reason, a result or advice of your own, and don't use anything you know about the game. If a word can't be read, leave it out rather than guess.
 The one thing to change is capitals. When words are shown in ALL CAPS, write them in normal sentence case, and keep capitals only for names, places and short forms such as GTA, NPC, ATM or R1.
@@ -453,20 +464,44 @@ const guess = (i, t) => { const c = CATS.includes(t.category) ? t.category : 'Ge
 const tidy = a => (Array.isArray(a) ? a : [a]).filter(t => t && typeof t.tip === 'string' && t.tip.trim()).map(t => ({ ...t, tip: calm(t.tip.trim()) }));
 const linkBox = (id, v) => `<label>Link to the post<input id="${id}" inputmode="url" autocapitalize="off" autocomplete="off" placeholder="Optional" value="${esc(v)}"></label>`;
 
+// With no key, the phone reads the words itself (reader.js)
+const HINTS = [['Robberies', 'Small banks', /\bbank/i], ['Robberies', 'Pawn shops', /pawn/i], ['Robberies', 'Jewelry stores', /jewel/i], ['Robberies', 'Stick ups', /stick.?up|rob (a|the|this) (store|shop|liquor|gas)|register/i], ['Robberies', 'Smash ’n’ grabs', /smash/i], ['Police', 'Losing the cops', /\b(cops?|police|wanted|stars?)\b/i], ['Collectibles', 'Cards', /\bcards?\b/i], ['Collectibles', 'Flamingos', /flamingo/i], ['Weapons', 'Guns', /\b(guns?|rifle|pistol|shotgun|weapons?|ammo)\b/i], ['Money', 'Quick cash', /\b(money|cash|rich)\b|\$\s?\d/i], ['Cars', '', /\b(cars?|vehicle|garage|motorcycle|bike|truck)\b/i], ['Missions', '', /\bmission/i], ['Secrets', 'Hidden spots', /\b(secret|hidden|easter egg)/i]];
+const sorted = tip => { const h = HINTS.find(h => h[2].test(tip)); return { tip, category: h?.[0] || 'General', subcategory: h?.[1] || '' }; };
+async function phoneRead(f, signal, onStep) {
+  if (!window.Reader && typeof Reader === 'undefined') await new Promise((ok, no) => { const s = document.createElement('script'); s.src = 'reader.js'; s.onload = ok; s.onerror = () => no({ code: 'offline' }); document.head.append(s); });
+  if (!f.type.startsWith('video/')) {
+    const url = URL.createObjectURL(f), img = new Image(); img.src = url;
+    try {
+      await img.decode().catch(() => { throw { code: 'image_rejected' }; });
+      const k = Math.min(1.5, 1300 / img.naturalWidth), c = document.createElement('canvas'); c.width = Math.round(img.naturalWidth * k); c.height = Math.round(img.naturalHeight * k);
+      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+      const tip = await Reader.readPicture(c, onStep); return tip ? [sorted(tip)] : [];
+    } finally { URL.revokeObjectURL(url); }
+  }
+  const { v, d, close: done } = await openVideo(f, signal);
+  try {
+    const n = Math.max(4, Math.min(160, Math.round(d / .4))), k = Math.min(1, 720 / Math.min(v.videoWidth, v.videoHeight)), W = Math.round(v.videoWidth * k), H = Math.round(v.videoHeight * k);
+    const c = document.createElement('canvas'); c.width = W; c.height = H; const g = c.getContext('2d', { willReadFrequently: true });
+    const grab = async i => { const s = when(v, 'seeked', 8000, signal); v.currentTime = (i + .5) / n * d; await s; g.drawImage(v, 0, 0, W, H); return { data: g.getImageData(0, 0, W, H).data, W, H }; };
+    const tip = Reader.toText(await Reader.read({ n, grab, signal, onStep }), d / n, n); return tip ? [sorted(tip)] : [];
+  } finally { done(); }
+}
 async function readShots(files) {
   if (!files.length) return;
   const mine = ctl = new AbortController(), vids = files.filter(f => f.type.startsWith('video/'));
   const step = k => { $('#sheet').innerHTML = frame(!vids.length ? 'Reading your screenshot' : vids.length > 1 ? `Watching video ${k} of ${vids.length}` : 'Watching your video', `<div class="dots"><i></i></div><p>${vids.length ? 'Copying down what it shows.' : 'Copying down the tips.'} This can take a minute or two.</p>`, `<button type="button" class="btn alt" data-act="close">Stop</button>`); };
+  const own = LOCAL && !LOCAL.key.get(), say = t => { const p = $('#sheet .sb p'); if (p && ctl === mine) p.textContent = t; };
   const ask = (p, images) => sample.json(p, { images, signal: mine.signal, cache: false });
   sheet = { kind: 'busy' }; step(1);
   if (!$('#sheet').open) $('#sheet').showModal();
   let found = [], err = null, missed = 0;
   try {
-    if (!vids.length) found = tidy(await ask(SHOTS(), files.slice(0, shotMax))).slice(0, 25);
+    if (!vids.length && own) for (const f of files.slice(0, 10)) found.push(...await phoneRead(f, mine.signal, say));
+    else if (!vids.length) found = tidy(await ask(SHOTS(), files.slice(0, shotMax))).slice(0, 25);
     for (const [k, f] of vids.entries()) {
       step(k + 1);
       try {
-        const got = tidy(await ask(VIDEO(), await videoStrips(f, shotMax, mine.signal)));
+        const got = tidy(own ? await phoneRead(f, mine.signal, say) : await ask(VIDEO(), await videoStrips(f, shotMax, mine.signal)));
         if (got.length) found.push({ ...got[0], tip: got.map(t => t.tip.trim()).join('\n') }); else missed++;
       } catch (e) {
         if (ctl !== mine || e?.code === 'cancelled') return;
@@ -484,12 +519,12 @@ async function readShots(files) {
     return;
   }
   if (!found.length) { $('#sheet').innerHTML = frame('No tips found', `<p>I couldn’t see a gameplay tip in that. If the tip is spoken, turn on captions and record it again, or take a screenshot of the post’s caption.</p>`, `<button type="button" class="btn" data-act="close">OK</button>`); return; }
-  const one = found.length === 1, saved = S.tips.find(t => t.id === fillId)?.link, own = vids.length > 1;
+  const one = found.length === 1, saved = S.tips.find(t => t.id === fillId)?.link, each = vids.length > 1;
   sheet = { kind: 'found', n: found.length };
   $('#sheet').innerHTML = frame(one ? 'Here’s your tip' : `Found ${found.length} tips`,
     (missed ? `<p>${missed === 1 ? '1 video' : `${missed} videos`} couldn’t be written up. You can try again after saving these.</p>` : '')
-    + found.map((t, i) => `<div class="found ${one ? 'one' : ''}"><input type="checkbox" id="g-on-${i}" checked aria-label="Save tip ${i + 1}" ${one ? 'hidden' : ''}><textarea id="g-tx-${i}" aria-label="Tip ${i + 1}">${esc(t.tip.trim())}</textarea>${guess(i, t)}${own ? linkBox(`g-link-${i}`, i ? '' : saved) : ''}</div>`).join('')
-    + (own ? '' : linkBox('g-link', saved)), `<button class="btn">${one ? 'Save tip' : 'Save checked tips'}</button>`);
+    + found.map((t, i) => `<div class="found ${one ? 'one' : ''}"><input type="checkbox" id="g-on-${i}" checked aria-label="Save tip ${i + 1}" ${one ? 'hidden' : ''}><textarea id="g-tx-${i}" aria-label="Tip ${i + 1}">${esc(t.tip.trim())}</textarea>${guess(i, t)}${each ? linkBox(`g-link-${i}`, i ? '' : saved) : ''}</div>`).join('')
+    + (each ? '' : linkBox('g-link', saved)) + (own ? '<p class="maphint">Your phone read this, so check it for wrong words before you save.</p>' : ''), `<button class="btn">${one ? 'Save tip' : 'Save checked tips'}</button>`);
   $('#sheet').querySelectorAll('.found textarea').forEach(e => e.style.height = `${Math.min(e.scrollHeight + 4, 340)}px`);
 }
 function saveFound() {
@@ -507,7 +542,7 @@ function saveFound() {
 // ---------- taps ----------
 const ACT = {
   left: () => open('left'), addtip: () => open('tip'), addplace: () => open('place'), close,
-  shot: () => askMedia(), rekey: () => { LOCAL.key.set(''); askKey(); }, dropkey: () => { LOCAL.key.set(''); close(); toast('Key removed from this phone'); }, fill: (b, id) => askMedia(id), pick: () => $('#shotfile').click(),
+  shot: () => askMedia(), rekey: () => { LOCAL.key.set(''); askKey(); }, dropkey: () => { LOCAL.key.set(''); askMedia(fillId); toast('Key removed. Your phone will read reels.'); }, shotkey: () => askKey(), fill: (b, id) => askMedia(id), pick: () => $('#shotfile').click(),
   who: b => { who = b.dataset.v; drawTodos(); }, cat: b => { cat = b.dataset.v; sub = 'All'; drawTips(); }, sub: b => { sub = b.dataset.v; drawTips(); }, ptype: b => { ptype = b.dataset.v; drawPlaces(); },
   done: (b, id) => { const t = S.todos.find(x => x.id === id); patch('todos', id, { done: !t.done, doneAt: t.done ? 0 : Date.now() }); },
   star: (b, id) => patch('todos', id, { star: !S.todos.find(x => x.id === id).star }),
